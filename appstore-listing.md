@@ -57,4 +57,4 @@ Toplanan məlumat: ad, email, telefon, ünvan, dəqiq məkan, sifariş tarixçə
 - Məkan icazəsi çatdırılma ünvanını tapmaq üçündür.
 
 ## Skrinşotlar
-Apple 6,9" iPhone üçün 1320×2868 (və ya 1290×2796) tələb edir. Repozitoriyadakı ss-1…ss-4 (722×1374) uyğun ölçüdə deyil. Telefondan yeni tam ekran skrinşotlar çəkin və ya mənə göndərin, ölçüyə uyğunlaşdırım.
+Hazırdır: `appstore-screenshots/` qovluğunda 4 şəkil, 1320×2868 (6,9" iPhone). App Store Connect → iPhone 6.9" Display bölməsinə bu ardıcıllıqla yükləyin: iphone-6.9-1 … iphone-6.9-4. Kiçik ekranlar üçün Apple bunları özü kiçildir.

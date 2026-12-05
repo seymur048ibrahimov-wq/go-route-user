@@ -19,9 +19,12 @@ Mac və iPhone lazım deyil. Tətbiq Codemagic buludunda qurulur və TestFlight-
 - Məkan, kamera, şəkil kitabxanası icazə mətnləri Azərbaycan dilində.
 - Google ilə giriş iOS-da gizlədilir (tətbiqin öz kodu bunu edir), Apple qaydası 4.8 pozulmur. Yalnız email giriş qalır.
 - Hesabı silmə tətbiqin içində var (Apple tələbi).
+- iOS-da işləməyən "Bildirişləri aç" qutusu gizlədilir (işləməyən düymə rədd səbəbidir).
+- Xarici linklər (WhatsApp, məxfilik siyasəti, hesabın silinməsi səhifəsi) iOS-da Safari/WhatsApp-da açılır, tətbiqin içində ilişib qalmır.
+- App Store ekran şəkilləri: `appstore-screenshots/` (1320×2868, 4 ədəd).
 
 ## Yoxlanmalı və gələcəkdə ediləcək
 - **Google Maps açarı:** iOS qabığında sayt `capacitor://localhost` ünvanından açılır. Açarda HTTP referrer məhdudiyyəti varsa, `capacitor://localhost/*` əlavə edin, olmasa xəritə boş qala bilər. TestFlight-da yoxlayın.
 - **Push bildirişlər:** veb bildirişlər iOS tətbiqində işləmir. Sonra `@capacitor/push-notifications` və APNs açarı lazımdır.
 - **App Store qaydası 4.2 (minimum funksionallıq):** saytı sadəcə qabıqlamaq rədd səbəbi ola bilər. Push bildiriş və xəritə/məkan bu riski azaldır, rəy yazarkən bunları qeyd edin.
-- App Store üçün ekran şəkilləri (6,9" iPhone: 1320×2868) və məxfilik siyasəti ünvanı (`privacy-policy.html` yerləşdiyi ünvan) lazımdır.
+- Məxfilik siyasəti ünvanı: https://seymur048ibrahimov-wq.github.io/go-route-user/privacy-policy.html

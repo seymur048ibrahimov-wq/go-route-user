@@ -7010,5 +7010,36 @@ function updatePromoBadges(){
       }
     });
 </script>
+<script>
+/* ===== iOS (App Store) qabığı üçün düzəlişlər. Android və veb versiyaya təsir etmir. =====
+   1) iOS tətbiqində veb push bildiriş işləmir → "Bildirişləri aç" qutusu gizlədilir (işləməyən düymə rədd səbəbidir).
+   2) target=_blank və window.open linkləri iOS WebView-da açılmır və ya istifadəçi geri qayıda bilmir →
+      Safari/WhatsApp-da açılır; tətbiqin öz səhifələri (privacy-policy.html və s.) saytın https ünvanı ilə açılır. */
+(function(){
+  var ua = navigator.userAgent || "";
+  var iosShell = !!window.Capacitor || (/(iPhone|iPad|iPod)/.test(ua) && !/Safari/.test(ua));
+  if (!iosShell) return;
+  document.documentElement.classList.add("ios-app");
+  var st = document.createElement("style");
+  st.textContent = ".ios-app #notifPermBox{display:none !important;}";
+  document.head.appendChild(st);
+  var SITE = "https://seymur048ibrahimov-wq.github.io/go-route-user/";
+  function toExternal(u){
+    u = String(u || "").trim();
+    if (!u) return "";
+    if (/^(https?:|tel:|mailto:|sms:|whatsapp:)/i.test(u)) return u;
+    if (/^(capacitor|file):/i.test(u)) u = u.replace(/^[a-z]+:\/\/[^\/]*\/?/i, "");
+    return SITE + u.replace(/^\.?\//, "");
+  }
+  function go(u){ u = toExternal(u); if (u) window.location.href = u; }
+  window.open = function(u){ go(u); return null; };
+  document.addEventListener("click", function(e){
+    var a = e.target && e.target.closest ? e.target.closest("a[target=_blank]") : null;
+    if (!a) return;
+    e.preventDefault();
+    go(a.getAttribute("href"));
+  }, true);
+})();
+</script>
 </body>
 </html>
