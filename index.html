@@ -2612,11 +2612,12 @@ html[data-theme="dark"] .icon.hi .badge{ border-color:#0b101b; }
   <div class="location-box">
     <div style="display:flex; gap:5px; align-items:center;">
         <input class="premium-location-input" id="location" placeholder="📍 Ünvanı daxil edin">
-        <button class="add-location-btn" style="width:50px; flex:none;" onclick="getCurrentLocation()">📍</button>
+        <button class="add-location-btn" style="width:50px; flex:none;" onclick="getCurrentLocation()" aria-label="Məkanımı tap">📍</button>
+        <button class="add-location-btn" style="width:50px; flex:none;" onclick="openPinPicker()" aria-label="Xəritədən iynə ilə seç">📌</button>
     </div>
     <div id="addrSuggest" class="addr-suggest"></div>
     <div id="locationMap" class="mini-map"></div>
-    <div class="map-hint">📌 Ünvanı yazın, siyahıdan seçin və ya markeri sürükləyərək dəqiq nöqtəni göstərin</div>
+    <div class="map-hint">📍 avtomatik tapır · 📌 xəritədə iynə ilə seçməyə imkan verir · və ya ünvanı yazın / markeri sürükləyin</div>
     <div class="location-buttons">
       <button class="add-location-btn" onclick="saveLocation()">Yadda saxla</button>
       <button class="delete-location-btn" onclick="deleteLocation()">🗑 Sil</button>
@@ -3457,11 +3458,20 @@ function __joinUniq(parts){
   return out;
 }
 
-async function reverseGeocodeToInput(lat, lon){
-  localStorage.setItem("userLat", lat);
-  localStorage.setItem("userLng", lon);
-  updateDeliveryStripText();
-  var input = document.getElementById("location");
+/* Koordinatdan qısa ünvan mətni: əvvəl Google (BGMap.reverse), alınmasa Nominatim */
+async function __reverseText(lat, lon){
+  try {
+    if(window.BGMap && window.BGMap.reverse){
+      var r = await window.BGMap.reverse(lat, lon);
+      if(r){
+        var g = r.address || {};
+        var gs = __joinUniq([g.road, g.house_number]).join(" ");
+        var gshort = __joinUniq([g.building && !gs ? g.building : "", gs, g.neighbourhood || g.suburb || g.city_district, g.city]).join(", ");
+        if(gshort) return gshort;
+        if(r.formatted) return r.formatted;
+      }
+    }
+  } catch(e){ console.warn("Google tərs axtarış alınmadı:", e && e.message); }
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=az&lat=${lat}&lon=${lon}`;
     const response = await fetch(url);
@@ -3469,10 +3479,17 @@ async function reverseGeocodeToInput(lat, lon){
     var a = data.address || {};
     var street = __joinUniq([a.road || a.pedestrian || a.footway || a.residential, a.house_number]).join(" ");
     var short = __joinUniq([a.building && !street ? a.building : "", street, a.neighbourhood || a.suburb || a.city_district, a.city || a.town || a.village]).join(", ");
-    input.value = short || data.display_name || `${lat}, ${lon}`;
-  } catch(e) {
-    input.value = `${lat}, ${lon}`;
-  }
+    return short || data.display_name || "";
+  } catch(e) { return ""; }
+}
+
+async function reverseGeocodeToInput(lat, lon){
+  localStorage.setItem("userLat", lat);
+  localStorage.setItem("userLng", lon);
+  updateDeliveryStripText();
+  var input = document.getElementById("location");
+  var text = await __reverseText(lat, lon);
+  if(input) input.value = text || `${lat}, ${lon}`;
   __locDirty = false;
 }
 
@@ -3592,49 +3609,51 @@ async function pickAddress(i){
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind); else bind();
 })();
 
+/* GPS mövqeyi: əvvəl dəqiq (GPS), alınmasa (siqnal/vaxt) təqribi (Wi‑Fi/şəbəkə) ilə yenidən cəhd */
+function __getPos(ok, fail){
+  if(!navigator.geolocation){ fail({ code: 2 }); return; }
+  navigator.geolocation.getCurrentPosition(ok, function(err){
+    if(err && err.code === 1){ fail(err); return; }   // icazə rədd edilib — təkrar cəhd mənasızdır
+    navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 120000 });
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+}
+
+/* Tapılan GPS nöqtəsini ünvan kimi tətbiq edir (xəritə, restoranlar, Firebase) */
+window.__applyGps = async function(lat, lon, accuracy, quiet){
+  localStorage.setItem("userLocMode", "auto");
+  await reverseGeocodeToInput(lat, lon);
+  var val = (document.getElementById("location") || {}).value || "";
+  if(val) localStorage.setItem("userLocation", val);
+  initLocationMap(lat, lon, accuracy);
+  if(window.listenFirestoreRestaurants) window.listenFirestoreRestaurants();
+  if(window.recomputeNearbyProducts) window.recomputeNearbyProducts();
+  try {
+    if(window.currentUser && window.firebaseFirestore){
+      const { doc, updateDoc } = window.firebaseFirestore;
+      await updateDoc(doc(db, "users", window.currentUser.uid), {
+        address: val, customerLat: lat, customerLng: lon,
+        locationAccuracy: accuracy || null, locationUpdatedAt: new Date()
+      });
+    }
+  } catch(e){ console.warn("Məkan Firebase-ə yazılmadı:", e && e.message); }
+  if(!quiet) showToast("✅ Məkan təyin olundu" + (accuracy ? " (±" + Math.round(accuracy) + "m)" : ""));
+};
+
 async function getCurrentLocation() {
     if (!navigator.geolocation) {
         showToast("❌ Brauzeriniz məkan dəstəkləmir");
         return;
     }
     showToast("📍 Dəqiq məkan tapılır...");
-
-    const geoOptions = {
-        enableHighAccuracy: true,   // GPS-dən istifadə et, təqribi Wi-Fi/IP məkanı yox
-        timeout: 15000,
-        maximumAge: 0               // köhnə keşlənmiş nəticəni istifadə etmə
-    };
-
-    navigator.geolocation.getCurrentPosition(async (position) => {
-        const lat = position.coords.latitude;
-        const lon = position.coords.longitude;
-        const accuracy = position.coords.accuracy; // metrlə dəqiqlik
-
-        await reverseGeocodeToInput(lat, lon);
-        initLocationMap(lat, lon, accuracy);
-        if(window.listenFirestoreRestaurants) window.listenFirestoreRestaurants();
-        if(window.recomputeNearbyProducts) window.recomputeNearbyProducts();
-
-        if(window.currentUser) {
-            const { doc, updateDoc } = window.firebaseFirestore;
-            await updateDoc(doc(db, "users", window.currentUser.uid), {
-                address: document.getElementById("location").value,
-                customerLat: lat,
-                customerLng: lon,
-                locationAccuracy: accuracy,
-                locationUpdatedAt: new Date()
-            });
-            showToast(`✅ Məkan Firebase-ə yazıldı! (±${Math.round(accuracy)}m)`);
-        } else {
-            showToast(`✅ Məkan təyin olundu! (±${Math.round(accuracy)}m)`);
-        }
-    }, (err) => {
+    __getPos(function(position){
+        window.__applyGps(position.coords.latitude, position.coords.longitude, position.coords.accuracy, false);
+    }, function(err){
         let msg = "❌ Məkan tapılmadı";
-        if (err.code === 1) msg = "❌ Məkan icazəsi rədd edildi. Brauzer ayarlarından icazə verin.";
-        else if (err.code === 2) msg = "❌ Məkan siqnalı alınmadı. GPS/İnternet açıq olduğuna əmin olun.";
-        else if (err.code === 3) msg = "❌ Vaxt bitdi, yenidən cəhd edin (açıq havada daha dəqiq işləyir).";
+        if (err && err.code === 1) msg = "❌ Məkan icazəsi rədd edildi. Telefon ayarlarından Go Route üçün məkanı açın və ya 📌 ilə xəritədən seçin.";
+        else if (err && err.code === 2) msg = "❌ Məkan siqnalı alınmadı. GPS/İnternet açıq olduğuna əmin olun.";
+        else if (err && err.code === 3) msg = "❌ Vaxt bitdi, yenidən cəhd edin (açıq havada daha dəqiq işləyir).";
         showToast(msg);
-    }, geoOptions);
+    });
 }
 
 /* ===== Tətbiqə girəndə məkan =====
@@ -3663,45 +3682,144 @@ window.__locSheetManual = function(){
 };
 window.__locSheetUseHere = async function(lat, lng, acc){
   __closeLocSheet();
-  await reverseGeocodeToInput(lat, lng);
-  initLocationMap(lat, lng, acc);
-  if(window.listenFirestoreRestaurants) window.listenFirestoreRestaurants();
-  if(window.recomputeNearbyProducts) window.recomputeNearbyProducts();
-  try {
-    if(window.currentUser && window.firebaseFirestore){
-      const { doc, updateDoc } = window.firebaseFirestore;
-      await updateDoc(doc(window.db, "users", window.currentUser.uid), { address: document.getElementById("location").value, customerLat: lat, customerLng: lng, locationAccuracy: acc || null, locationUpdatedAt: new Date() });
-    }
-  } catch(e){ console.warn(e); }
+  await window.__applyGps(lat, lng, acc, true);
   showToast("📍 Ünvan yeniləndi");
 };
+window.__locSheetPin = function(){ __closeLocSheet(); window.openPinPicker(); };
+function __showLocChoice(){
+  __locSheet('<div style="font-size:20px;font-weight:800;">📍 Çatdırılma ünvanı</div>' +
+    '<div style="margin-top:6px;font-size:14px;opacity:.75;line-height:1.5;">Yaxınlıqdakı restoranları göstərmək və sifarişi düzgün ünvana çatdırmaq üçün məkanınızı təyin edin.</div>' +
+    '<button class="p" onclick="__locSheetGps()">📍 Məkanımı avtomatik tap</button>' +
+    '<button class="s" onclick="__locSheetPin()">📌 Xəritədən iynə ilə seç</button>' +
+    '<button class="s" onclick="__locSheetManual()">✍️ Ünvanı əllə yaz</button>' +
+    '<button class="g" onclick="this.parentNode.remove()">Sonra</button>');
+}
+/* Girişdən dərhal sonra: GPS-i özümüz sorğulayırıq (icazə pəncərəsi brauzerin özündən çıxır) */
 window.__autoLocateOnOpen = async function(){
   try {
     if(window.__autoLocDone) return; window.__autoLocDone = true;
     var sLat = parseFloat(localStorage.getItem("userLat")), sLng = parseFloat(localStorage.getItem("userLng"));
     var hasSaved = isFinite(sLat) && isFinite(sLng);
+    /* Əvvəllər əllə/iynə ilə seçilmiş ünvan "manual" sayılır — onu özbaşına dəyişmirik, yalnız təklif edirik */
+    var mode = localStorage.getItem("userLocMode") || (hasSaved ? "manual" : "");
+    if(!navigator.geolocation){ if(!hasSaved) __showLocChoice(); return; }
     var perm = await __geoPerm();
-    if(!hasSaved){
-      if(perm === "granted"){ getCurrentLocation(); return; }
-      __locSheet('<div style="font-size:20px;font-weight:800;">📍 Çatdırılma ünvanı</div>' +
-        '<div style="margin-top:6px;font-size:14px;opacity:.75;line-height:1.5;">Yaxınlıqdakı restoranları göstərmək və sifarişi düzgün ünvana çatdırmaq üçün məkanınızı təyin edin.</div>' +
-        '<button class="p" onclick="__locSheetGps()">📍 Məkanımı avtomatik tap</button>' +
-        '<button class="s" onclick="__locSheetManual()">✍️ Ünvanı əllə yaz</button>' +
-        '<button class="g" onclick="this.parentNode.remove()">Sonra</button>');
-      return;
-    }
-    if(perm !== "granted" || !navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(function(pos){
+    if(perm === "denied"){ if(!hasSaved) __showLocChoice(); return; }
+    __getPos(function(pos){
       var lat = pos.coords.latitude, lng = pos.coords.longitude, acc = pos.coords.accuracy;
+      if(!hasSaved || mode === "auto"){
+        if(hasSaved && __distM(sLat, sLng, lat, lng) < 100) return;   // demək olar eyni yerdədir
+        window.__applyGps(lat, lng, acc, true).then(function(){ showToast("📍 Məkanınız avtomatik tapıldı"); });
+        return;
+      }
       if(__distM(sLat, sLng, lat, lng) < 400) return;
       window.__hereTmp = [lat, lng, acc];
       __locSheet('<div style="font-size:18px;font-weight:800;">📍 Başqa yerdəsiniz</div>' +
         '<div style="margin-top:6px;font-size:14px;opacity:.75;line-height:1.5;">Hazırkı məkanınız yadda saxlanmış ünvandan fərqlidir. Sifarişi olduğunuz yerə çatdıraq?</div>' +
         '<button class="p" onclick="__locSheetUseHere(window.__hereTmp[0],window.__hereTmp[1],window.__hereTmp[2])">✅ Bəli, bura çatdırın</button>' +
-        '<button class="s" onclick="__locSheetManual()">✍️ Ünvanı əllə dəyiş</button>' +
+        '<button class="s" onclick="__locSheetPin()">📌 Xəritədən iynə ilə seç</button>' +
         '<button class="g" onclick="this.parentNode.remove()">Xeyr, köhnə ünvan qalsın</button>');
-    }, function(){}, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    }, function(err){
+      if(!hasSaved) __showLocChoice();
+    });
   } catch(e){ console.warn("Avtomatik məkan:", e); }
+};
+
+/* ===== İynə ilə məkan seçimi (tam ekran) =====
+   Xəritə hərəkət etdirilir, iynə həmişə mərkəzdə qalır; xəritə dayananda mərkəzin ünvanı tapılır. */
+window.openPinPicker = async function(){
+  if(document.getElementById("pinPicker")) return;
+  __closeLocSheet();
+  var sLat = parseFloat(localStorage.getItem("userLat")), sLng = parseFloat(localStorage.getItem("userLng"));
+  var hasSaved = isFinite(sLat) && isFinite(sLng);
+  var dark = document.documentElement.getAttribute("data-theme") === "dark";
+  var ov = document.createElement("div");
+  ov.id = "pinPicker";
+  ov.style.cssText = "position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:" + (dark ? "#0b1220" : "#fff8ea") + ";color:" + (dark ? "#f5ecd8" : "#2b1c08") + ";font-family:inherit;";
+  ov.innerHTML =
+    '<div style="display:flex;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 14px 12px;">' +
+      '<button id="ppBack" style="border:none;background:rgba(127,127,127,.18);color:inherit;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:700;">⬅ Geri</button>' +
+      '<div style="font-size:16px;font-weight:800;">📌 Məkanı iynə ilə seçin</div>' +
+    '</div>' +
+    '<div style="position:relative;flex:1;min-height:0;">' +
+      '<div id="ppMap" style="position:absolute;inset:0;"></div>' +
+      '<div id="ppNeedle" style="position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:5;">' +
+        '<div style="position:absolute;left:-9px;top:-3px;width:18px;height:6px;border-radius:50%;background:rgba(0,0,0,.35);filter:blur(1.5px);"></div>' +
+        '<svg id="ppPinSvg" viewBox="0 0 40 54" width="40" height="54" style="position:absolute;left:-20px;top:-54px;transition:transform .15s ease;transform-origin:50% 100%;filter:drop-shadow(0 3px 4px rgba(0,0,0,.4));">' +
+          '<path d="M20 52 C20 52 4 32 4 19 A16 16 0 0 1 36 19 C36 32 20 52 20 52Z" fill="#ff5722" stroke="#fff" stroke-width="2.5"/>' +
+          '<circle cx="20" cy="19" r="6.5" fill="#fff"/>' +
+        '</svg>' +
+      '</div>' +
+      '<button id="ppGps" aria-label="Mənim yerim" style="position:absolute;right:14px;bottom:14px;z-index:6;width:48px;height:48px;border-radius:50%;border:none;background:#fff;color:#111;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.35);">📍</button>' +
+    '</div>' +
+    '<div style="padding:14px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.25);">' +
+      '<div style="font-size:12px;opacity:.65;">Seçilən ünvan</div>' +
+      '<div id="ppAddr" style="font-size:16px;font-weight:700;margin:4px 0 12px;min-height:22px;">Xəritəni sürüşdürün…</div>' +
+      '<button id="ppOk" style="width:100%;padding:15px;border-radius:14px;border:none;background:var(--orange,#ff5722);color:#fff;font-size:16px;font-weight:800;">✅ Bu məkanı təsdiq et</button>' +
+    '</div>';
+  document.body.appendChild(ov);
+
+  var pm = null, seq = 0, timer = null, cur = null;
+  var needle = ov.querySelector("#ppPinSvg"), addrEl = ov.querySelector("#ppAddr");
+  function lift(){ needle.style.transform = "translateY(-10px) scale(1.06)"; }
+  function drop(){ needle.style.transform = "none"; }
+  function closePicker(){
+    clearTimeout(timer);
+    try { if(pm && pm.remove) pm.remove(); } catch(e){}
+    ov.remove();
+  }
+  async function resolveCenter(){
+    if(!pm) return;
+    var c = pm.getCenter(); if(!c) return;
+    var my = ++seq;
+    cur = { lat: c.lat, lng: c.lng, text: "" };
+    addrEl.textContent = "Ünvan axtarılır…";
+    var t = await __reverseText(c.lat, c.lng);
+    if(my !== seq) return;
+    cur.text = t;
+    addrEl.textContent = t || (c.lat.toFixed(5) + ", " + c.lng.toFixed(5));
+  }
+  function scheduleResolve(){ clearTimeout(timer); timer = setTimeout(resolveCenter, 350); }
+
+  ov.querySelector("#ppBack").onclick = closePicker;
+  ov.querySelector("#ppGps").onclick = function(){
+    showToast("📍 Məkan tapılır...");
+    __getPos(function(p){ if(pm) pm.setView([p.coords.latitude, p.coords.longitude], 18); },
+             function(){ showToast("❌ Məkan tapılmadı. Xəritəni əllə sürüşdürüb iynəni yerləşdirin"); });
+  };
+  ov.querySelector("#ppOk").onclick = async function(){
+    if(!cur){ await resolveCenter(); }
+    if(!cur) return;
+    var lat = cur.lat, lng = cur.lng, text = cur.text || (lat.toFixed(5) + ", " + lng.toFixed(5));
+    localStorage.setItem("userLocMode", "manual");
+    localStorage.setItem("userLat", lat);
+    localStorage.setItem("userLng", lng);
+    localStorage.setItem("userLocation", text);
+    var input = document.getElementById("location"); if(input) input.value = text;
+    __locDirty = false;
+    closePicker();
+    initLocationMap(lat, lng);
+    updateDeliveryStripText();
+    if(window.listenFirestoreRestaurants) window.listenFirestoreRestaurants();
+    if(window.recomputeNearbyProducts) window.recomputeNearbyProducts();
+    try {
+      if(window.currentUser && window.firebaseFirestore){
+        const { doc, updateDoc } = window.firebaseFirestore;
+        await updateDoc(doc(db, "users", window.currentUser.uid), { address: text, customerLat: lat, customerLng: lng, locationUpdatedAt: new Date() });
+      }
+    } catch(e){ console.warn(e); }
+    showToast("📍 Məkan iynə ilə yadda saxlanıldı");
+  };
+
+  var startLat = hasSaved ? sLat : 40.4093, startLng = hasSaved ? sLng : 49.8671;
+  pm = L.map(ov.querySelector("#ppMap")).setView([startLat, startLng], hasSaved ? 17 : 14);
+  pm.on("movestart", lift);
+  pm.on("dragstart", lift);
+  pm.on("moveend", function(){ drop(); scheduleResolve(); });
+  setTimeout(function(){ drop(); resolveCenter(); }, 900);
+  if(!hasSaved){   // saxlanmış ünvan yoxdursa, iynəni dərhal olduğunuz yerə qoyuruq
+    __getPos(function(p){ if(pm) pm.setView([p.coords.latitude, p.coords.longitude], 17); }, function(){});
+  }
 };
 
 setTimeout(()=>{
@@ -4079,6 +4197,7 @@ async function saveLocation(){
   const latNum = parseFloat(lat);
   const lonNum = parseFloat(lon);
 
+  localStorage.setItem("userLocMode", "manual");
   localStorage.setItem("userLocation", locValue);
   localStorage.setItem("userLat", latNum);
   localStorage.setItem("userLng", lonNum);
@@ -4101,6 +4220,7 @@ function deleteLocation(){
   __locDirty = false;
   __hideAddrSuggest();
   localStorage.removeItem("userLocation");
+  localStorage.removeItem("userLocMode");
   localStorage.removeItem("userLat");
   localStorage.removeItem("userLng");
   updateDeliveryStripText();
@@ -5622,17 +5742,41 @@ function updatePromoBadges(){
   const auth = getAuth(app);
   const db = getFirestore(app);
 
-  /* ---- PUSH (FCM): tətbiq bağlı olanda da bildiriş ---- */
+  /* ---- PUSH (FCM): tətbiq bağlı olanda da bildiriş ----
+     Bir dəfə aktiv olduqda DAİMİ aktiv qalır: icazə yadda saxlanılır, hər açılışda/girişdə, tətbiqə qayıdanda
+     və hər bir neçə saatdan bir token avtomatik yenilənir. İlk dəfə icazə özü soruşulur (lazım olsa ilk toxunuşda). */
+  var __pushBusy = false;
+  window.__armPushPrompt = function(){
+    if (window.__pushPromptArmed) return;
+    window.__pushPromptArmed = true;
+    var fire = function(){
+      document.removeEventListener("pointerup", fire, true);
+      document.removeEventListener("touchend", fire, true);
+      document.removeEventListener("click", fire, true);
+      window.__pushPromptArmed = false;
+      if (Notification.permission === "default") window.initPush(true);
+    };
+    document.addEventListener("pointerup", fire, true);
+    document.addEventListener("touchend", fire, true);
+    document.addEventListener("click", fire, true);
+  };
   window.initPush = async (interactive) => {
     const say = (m) => { if (interactive && window.showToast) window.showToast(m); };
+    if (__pushBusy) return;
+    __pushBusy = true;
     try {
       const msgMod = await import("https://www.gstatic.com/firebasejs/12.15.0/firebase-messaging.js");
       if (!(await msgMod.isSupported().catch(() => false))) { say("Bu cihaz push bildirişlərini dəstəkləmir"); return; }
       if (!window.currentUser) return;
       let perm = Notification.permission;
       if (perm === "default") {
-        if (!interactive) return;                 /* icazəni yalnız istifadəçi düyməyə basanda soruşuruq */
-        perm = await Notification.requestPermission();
+        if (!interactive) {
+          /* İlk giriş: icazəni özümüz soruşuruq; brauzer göstərməsə, ilk toxunuşda yenidən soruşuruq */
+          try { perm = await Notification.requestPermission(); } catch (e) { perm = Notification.permission; }
+          if (perm === "default") { window.__armPushPrompt(); return; }
+        } else {
+          perm = await Notification.requestPermission();
+        }
       }
       const box = document.getElementById("notifPermBox");
       if (box) box.style.display = perm === "granted" ? "none" : "block";
@@ -5641,11 +5785,31 @@ function updatePromoBadges(){
       await navigator.serviceWorker.ready;
       const token = await msgMod.getToken(msgMod.getMessaging(app), { serviceWorkerRegistration: reg });
       if (token) {
-        await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokenUpdatedAt: new Date() }, { merge: true });
-        say("🔔 Bildirişlər aktivdir");
+        const prev = localStorage.getItem("pushTokenSaved") || "";
+        const prevAt = parseInt(localStorage.getItem("pushTokenSavedAt") || "0", 10);
+        const sameUser = localStorage.getItem("pushTokenUid") === window.currentUser.uid;
+        /* Eyni token və təzə qeyddirsə təkrar yazmırıq; yoxsa hər açılışda yenilənir */
+        if (!(prev === token && sameUser && Date.now() - prevAt < 6 * 3600 * 1000)) {
+          await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
+          localStorage.setItem("pushTokenSaved", token);
+          localStorage.setItem("pushTokenSavedAt", String(Date.now()));
+          localStorage.setItem("pushTokenUid", window.currentUser.uid);
+        }
+        localStorage.setItem("pushEnabled", "1");
+        if (interactive || !window.__pushAnnounced) say("🔔 Bildirişlər aktivdir");
+        window.__pushAnnounced = true;
       }
     } catch (e) { console.error("Push xətası:", e); say("Bildiriş qoşulmadı: " + ((e && (e.code || e.message)) || "xəta")); }
+    finally { __pushBusy = false; }
   };
+  /* Aktiv olan bildirişi canlı saxla: tətbiqə qayıdanda (20 dəq+), internet qayıdanda və hər 6 saatdan bir yenilə */
+  (function(){
+    var last = Date.now();
+    var refresh = function(){ if (window.currentUser && "Notification" in window && Notification.permission === "granted") { last = Date.now(); window.initPush(false); } };
+    document.addEventListener("visibilitychange", function(){ if (!document.hidden && Date.now() - last > 20 * 60 * 1000) refresh(); });
+    window.addEventListener("online", refresh);
+    setInterval(refresh, 6 * 3600 * 1000);
+  })();
 
   window.db = db;
   window.currentUser = null;
