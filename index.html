@@ -5799,7 +5799,6 @@ function updatePromoBadges(){
     try {
       const msgMod = await import("https://www.gstatic.com/firebasejs/12.15.0/firebase-messaging.js");
       if (!(await msgMod.isSupported().catch(() => false))) { say("Bu cihaz push bildirişlərini dəstəkləmir"); return; }
-      if (!window.currentUser) return;
       let perm = Notification.permission;
       if (perm === "default") {
         if (!interactive) return; /* icazəni __pushGate pəncərəsi soruşur */
@@ -5813,7 +5812,12 @@ function updatePromoBadges(){
       const token = await msgMod.getToken(msgMod.getMessaging(app), { serviceWorkerRegistration: reg });
       if (token) {
         /* Hər dəfə yazırıq: server etibarsız tokeni silə bilər, keş onu geri yazmağa mane olurdu */
-        await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
+        /* Cihaz serverdə qeyd olunur (hesab olsa da, olmasa da) */
+        try {
+          const fn = await import("https://www.gstatic.com/firebasejs/12.15.0/firebase-functions.js");
+          await fn.httpsCallable(fn.getFunctions(app, "europe-west1"), "registerPush")({ token });
+        } catch (e) { console.warn("Cihaz qeydiyyatı alınmadı:", e); }
+        if (window.currentUser) await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
         localStorage.setItem("pushEnabled", "1");
         if (interactive || !window.__pushAnnounced) say("🔔 Bildirişlər aktivdir");
         window.__pushAnnounced = true;
@@ -5824,7 +5828,7 @@ function updatePromoBadges(){
   /* Aktiv olan bildirişi canlı saxla: tətbiqə qayıdanda (20 dəq+), internet qayıdanda və hər 6 saatdan bir yenilə */
   (function(){
     var last = Date.now();
-    var refresh = function(){ if (window.currentUser && "Notification" in window && Notification.permission === "granted") { last = Date.now(); window.initPush(false); } };
+    var refresh = function(){ if ("Notification" in window && Notification.permission === "granted") { last = Date.now(); window.initPush(false); } };
     document.addEventListener("visibilitychange", function(){ if (!document.hidden && Date.now() - last > 20 * 60 * 1000) refresh(); });
     window.addEventListener("online", refresh);
     setInterval(refresh, 6 * 3600 * 1000);
@@ -7190,6 +7194,7 @@ function updatePromoBadges(){
         window.__sessionUid = null;
         window.currentUser = null;
         document.getElementById("auth").style.display = "flex";
+        try { window.__pushGate(function(tapped){ window.initPush(tapped); }); window.initPush(false); } catch(e){}
       }
     });
 </script>
