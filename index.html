@@ -2710,6 +2710,11 @@ window.__pushGate = function (enable) {
   <div class="cat" data-cat="Market" onclick="selectCategory('Market')"><div class="cat-icon">🛒</div><span>Market</span></div>
   <div class="cat" data-cat="İçkilər" onclick="selectCategory('İçkilər')"><div class="cat-icon">🥤</div><span>İçkilər</span></div>
   <div class="cat" data-cat="Alkoqol" onclick="selectCategory('Alkoqol')"><div class="cat-icon">🍷</div><span>Alkoqol 🔞</span></div>
+  <div class="cat" data-cat="Şirniyyat" onclick="selectCategory('Şirniyyat')"><div class="cat-icon">🍰</div><span>Şirniyyat</span></div>
+  <div class="cat" data-cat="Maşın hissələri" onclick="selectCategory('Maşın hissələri')"><div class="cat-icon">🔧</div><span>Maşın hissələri</span></div>
+  <div class="cat" data-cat="Balıq aləmi" onclick="selectCategory('Balıq aləmi')"><div class="cat-icon">🐟</div><span>Balıq aləmi</span></div>
+  <div class="cat" data-cat="Dekor" onclick="selectCategory('Dekor')"><div class="cat-icon">🛋️</div><span>Dekor</span></div>
+  <div class="cat" data-cat="Ev yeməkləri" onclick="selectCategory('Ev yeməkləri')"><div class="cat-icon">🍲</div><span>Ev yeməkləri</span></div>
   <div class="cat" data-cat="Aptek" onclick="selectCategory('Aptek')"><div class="cat-icon">💊</div><span>Aptek</span></div>
   <div class="cat" data-cat="Gül" onclick="selectCategory('Gül')"><div class="cat-icon">💐</div><span>Gül</span></div>
   <div class="cat" data-cat="Hədiyyə" onclick="selectCategory('Hədiyyə')"><div class="cat-icon">🎁</div><span>Hədiyyə</span></div>
@@ -4329,7 +4334,7 @@ window.__adultCats = new Set(["Alkoqol"]);
 /* Google Play qaydası: tütün/nikotin məhsullarının satışı və kateqoriya kimi göstərilməsi qadağandır.
    Bu kateqoriyalar və onların məhsulları tətbiqdə göstərilmir (admin paneldə qalır, sadəcə müştəriyə çıxmır). */
 window.__isBlockedCat = function(name){ return /t[üu]t[üu]n|siqaret|sigaret|q[əe]lyan|hookah|vape|elektron siq|nikotin|tobacco|cigar/i.test(String(name || "")); };
-window.__DEFAULT_CATS = [["Restoranlar","🍔",false],["Market","🛒",false],["İçkilər","🥤",false],["Alkoqol","🍷",true],["Aptek","💊",false],["Gül","💐",false],["Hədiyyə","🎁",false],["Zoo","🐶",false],["Uşaq","👶",false],["Baxım","💄",false],["Geyim","👕",false],["Digər","✨",false]];
+window.__DEFAULT_CATS = [["Restoranlar","🍔",false],["Market","🛒",false],["İçkilər","🥤",false],["Alkoqol","🍷",true],["Şirniyyat","🍰",false],["Maşın hissələri","🔧",false],["Balıq aləmi","🐟",false],["Dekor","🛋️",false],["Ev yeməkləri","🍲",false],["Aptek","💊",false],["Gül","💐",false],["Hədiyyə","🎁",false],["Zoo","🐶",false],["Uşaq","👶",false],["Baxım","💄",false],["Geyim","👕",false],["Digər","✨",false]];
 /* Köhnə (standart) kateqoriyalar həmişə qalır; admin Kataloqda əlavə etdikləri onların yanına əlavə olunur */
 window.__setCategories = function(list){
   const box = document.querySelector(".categories");
