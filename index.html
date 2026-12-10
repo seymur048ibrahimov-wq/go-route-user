@@ -2509,6 +2509,7 @@ window.__pushGate = function (enable) {
   if (!("Notification" in window)) return;
   if (Notification.permission === "granted") { enable(false); return; }
   if (document.getElementById("pushGate") || !document.body) return;
+  try { if (localStorage.getItem("pushGateShown")) return; localStorage.setItem("pushGateShown", "1"); } catch (e) {}
   var box = document.createElement("div");
   box.id = "pushGate";
   box.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:20px;";
@@ -2644,12 +2645,11 @@ window.__pushGate = function (enable) {
   <div class="location-box">
     <div style="display:flex; gap:5px; align-items:center;">
         <input class="premium-location-input" id="location" placeholder="📍 Ünvanı daxil edin">
-        <button class="add-location-btn" style="width:50px; flex:none;" onclick="getCurrentLocation()" aria-label="Məkanımı tap">📍</button>
         <button class="add-location-btn" style="width:50px; flex:none;" onclick="openPinPicker()" aria-label="Xəritədən iynə ilə seç">📌</button>
     </div>
     <div id="addrSuggest" class="addr-suggest"></div>
     <div id="locationMap" class="mini-map"></div>
-    <div class="map-hint">📍 avtomatik tapır · 📌 xəritədə iynə ilə seçməyə imkan verir · və ya ünvanı yazın / markeri sürükləyin</div>
+    <div class="map-hint">📌 məkanı xəritədə seçin (avtomatik tapmaq da oradadır) · və ya ünvanı yazın / markeri sürükləyin</div>
     <div class="location-buttons">
       <button class="add-location-btn" onclick="saveLocation()">Yadda saxla</button>
       <button class="delete-location-btn" onclick="deleteLocation()">🗑 Sil</button>
@@ -5772,6 +5772,8 @@ function updatePromoBadges(){
   /* Ayrı ad: eyni telefonda müştəri və kuryer tətbiqi bir-birinin girişini pozmasın */
   const app = initializeApp(firebaseConfig, "bakugo-musteri");
   const auth = getAuth(app);
+  /* Uzun müddət açılmasa da telefon giriş məlumatını silməsin */
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); } catch (e) {}
   const db = getFirestore(app);
 
   /* ---- PUSH (FCM): tətbiq bağlı olanda da bildiriş ----
@@ -5819,7 +5821,7 @@ function updatePromoBadges(){
         } catch (e) { console.warn("Cihaz qeydiyyatı alınmadı:", e); }
         if (window.currentUser) await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
         localStorage.setItem("pushEnabled", "1");
-        if (interactive || !window.__pushAnnounced) say("🔔 Bildirişlər aktivdir");
+        if (interactive) say("🔔 Bildirişlər aktivdir");
         window.__pushAnnounced = true;
       }
     } catch (e) { console.error("Push xətası:", e); say("Bildiriş qoşulmadı: " + ((e && (e.code || e.message)) || "xəta")); }
