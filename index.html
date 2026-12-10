@@ -4325,11 +4325,11 @@ let activeOrderStatus = null;
 let notificationsCache = [];
 
 // ---- Kataloq: admin paneldən idarə olunan kateqoriyalar ----
-window.__adultCats = new Set(["Tütün","Alkoqol"]);
+window.__adultCats = new Set(["Alkoqol"]);
 /* Google Play qaydası: tütün/nikotin məhsullarının satışı və kateqoriya kimi göstərilməsi qadağandır.
    Bu kateqoriyalar və onların məhsulları tətbiqdə göstərilmir (admin paneldə qalır, sadəcə müştəriyə çıxmır). */
 window.__isBlockedCat = function(name){ return /t[üu]t[üu]n|siqaret|sigaret|q[əe]lyan|hookah|vape|elektron siq|nikotin|tobacco|cigar/i.test(String(name || "")); };
-window.__DEFAULT_CATS = [["Restoranlar","🍔",false],["Market","🛒",false],["İçkilər","🥤",false],["Alkoqol","🍷",true],["Tütün","🚬",true],["Aptek","💊",false],["Gül","💐",false],["Hədiyyə","🎁",false],["Zoo","🐶",false],["Uşaq","👶",false],["Baxım","💄",false],["Geyim","👕",false],["Digər","✨",false]];
+window.__DEFAULT_CATS = [["Restoranlar","🍔",false],["Market","🛒",false],["İçkilər","🥤",false],["Alkoqol","🍷",true],["Aptek","💊",false],["Gül","💐",false],["Hədiyyə","🎁",false],["Zoo","🐶",false],["Uşaq","👶",false],["Baxım","💄",false],["Geyim","👕",false],["Digər","✨",false]];
 /* Köhnə (standart) kateqoriyalar həmişə qalır; admin Kataloqda əlavə etdikləri onların yanına əlavə olunur */
 window.__setCategories = function(list){
   const box = document.querySelector(".categories");
