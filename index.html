@@ -5785,16 +5785,8 @@ function updatePromoBadges(){
       await navigator.serviceWorker.ready;
       const token = await msgMod.getToken(msgMod.getMessaging(app), { serviceWorkerRegistration: reg });
       if (token) {
-        const prev = localStorage.getItem("pushTokenSaved") || "";
-        const prevAt = parseInt(localStorage.getItem("pushTokenSavedAt") || "0", 10);
-        const sameUser = localStorage.getItem("pushTokenUid") === window.currentUser.uid;
-        /* Eyni token və təzə qeyddirsə təkrar yazmırıq; yoxsa hər açılışda yenilənir */
-        if (!(prev === token && sameUser && Date.now() - prevAt < 6 * 3600 * 1000)) {
-          await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
-          localStorage.setItem("pushTokenSaved", token);
-          localStorage.setItem("pushTokenSavedAt", String(Date.now()));
-          localStorage.setItem("pushTokenUid", window.currentUser.uid);
-        }
+        /* Hər dəfə yazırıq: server etibarsız tokeni silə bilər, keş onu geri yazmağa mane olurdu */
+        await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
         localStorage.setItem("pushEnabled", "1");
         if (interactive || !window.__pushAnnounced) say("🔔 Bildirişlər aktivdir");
         window.__pushAnnounced = true;
