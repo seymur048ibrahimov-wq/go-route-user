@@ -3,7 +3,7 @@
    2) Firebase Cloud Messaging — tətbiq bağlı olanda push bildirişləri
    Bu fayl index.html ilə EYNİ qovluqda olmalıdır. */
 
-const CACHE = 'goroute-musteri-v3';
+const CACHE = 'goroute-musteri-v4';
 const PRECACHE = [
   './',
   './index.html',
@@ -40,7 +40,7 @@ self.addEventListener('fetch', (event) => {
   // Səhifə açılışı: əvvəl şəbəkə (həmişə ən son versiya), internet yoxdursa keş, o da yoxdursa offline.html
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});

@@ -828,8 +828,8 @@
   if("serviceWorker" in navigator){
     window.__swReady = new Promise(function(resolve){
       window.addEventListener("load", function(){
-        navigator.serviceWorker.register("./sw.js", { scope: "./" })
-          .then(function(reg){ resolve(reg); })
+        navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" })
+          .then(function(reg){ try { reg.update(); } catch(e){} resolve(reg); })
           .catch(function(err){ console.error("Service Worker qeydiyyat xətası:", err); resolve(null); });
       });
     });
@@ -2293,9 +2293,9 @@ font-size:11px;font-weight:700;
 .pz-ico{display:inline-block;margin-right:6px;-webkit-text-fill-color:initial;color:initial;background:none}
 .pz-title{font-family:'Playfair Display',serif;font-size:21px;font-weight:800;letter-spacing:.3px;background:linear-gradient(90deg,#ffe29a,#ffb24d,#ff5722);-webkit-background-clip:text;background-clip:text;color:transparent;}
 .pz-sub{font-size:11px;opacity:.6}
-.pz-scroll{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:8px 14px 30px;margin:0 -14px -14px;scroll-padding-left:14px;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+.pz-scroll{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:16px 14px 34px;margin:-8px -14px -18px;scroll-padding-left:14px;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
 .pz-scroll::-webkit-scrollbar{display:none}
-.camp-card{flex:0 0 86%;max-width:340px;box-sizing:border-box;scroll-snap-align:start;position:relative;border-radius:20px;padding:18px 18px 16px;overflow:hidden;color:#fff;background:linear-gradient(135deg,#1a0f05 0%,#3b1d08 45%,#7a3a0a 100%);border:1px solid rgba(255,196,94,.55);box-shadow:0 10px 30px rgba(255,140,40,.22);cursor:pointer;}
+.camp-card{flex:0 0 86%;max-width:340px;box-sizing:border-box;scroll-snap-align:start;position:relative;border-radius:20px;padding:18px 18px 16px;overflow:hidden;color:#fff;background:linear-gradient(135deg,#1a0f05 0%,#3b1d08 45%,#7a3a0a 100%);border:1px solid rgba(255,196,94,.55);box-shadow:0 6px 16px rgba(255,140,40,.16);cursor:pointer;}
 .camp-card.full{flex:none;max-width:none;margin-bottom:12px;cursor:default}
 .camp-card::before{content:"";position:absolute;top:-60px;right:-50px;width:190px;height:190px;background:radial-gradient(circle,rgba(255,214,120,.45),transparent 70%);pointer-events:none}
 .camp-card::after{content:"";position:absolute;top:0;left:-70%;width:45%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.14),transparent);transform:skewX(-20deg);animation:campShine 4.5s ease-in-out infinite;pointer-events:none}
@@ -3860,12 +3860,30 @@ window.openPinPicker = async function(){
   }
 };
 
-setTimeout(()=>{
-  const splash = document.getElementById("splash");
-  const auth = document.getElementById("auth");
-  if(splash) splash.style.display="none";
-  if(auth && !window.currentUser) auth.style.display="flex";
-},1500);
+/* Açılış ekranı (splash) və giriş ekranı.
+   ƏVVƏL: 1,5 saniyədən sonra hesab yoxlanması bitməmiş giriş ekranı məcburən göstərilirdi —
+   buna görə artıq daxil olmuş istifadəçi də hər açılışda giriş pəncərəsini görürdü.
+   İNDİ: giriş ekranını YALNIZ Firebase "hesab yoxdur" dedikdə (onAuthStateChanged) göstəririk;
+   o vaxta qədər splash ekranı açıq qalır. */
+(function(){
+  var t0 = Date.now();
+  function hint(){ try { return localStorage.getItem("grLoggedIn") === "1"; } catch(e){ return false; } }
+  function hideSplash(){ var s = document.getElementById("splash"); if(s) s.style.display = "none"; }
+  window.__hideSplash = hideSplash;
+  (function tick(){
+    var elapsed = Date.now() - t0;
+    var known = window.__authKnown || window.currentUser;
+    if(known && !window.__authGraceWaiting && elapsed >= 1200){ hideSplash(); return; }
+    // Təhlükəsizlik limiti: Firebase heç cavab vermirsə (internet yoxdur) splash-də ilişib qalmasın
+    if(elapsed >= (hint() ? 9000 : 5000)){
+      hideSplash();
+      var a = document.getElementById("auth");
+      if(a && !hint() && !window.currentUser) a.style.display = "flex";
+      return;
+    }
+    setTimeout(tick, 120);
+  })();
+})();
 
 function toggleMenu(){
   document.getElementById("menu").classList.toggle("active");
@@ -7233,7 +7251,9 @@ function updatePromoBadges(){
     window.startCustomerSession = startCustomerSession;
 
     onAuthStateChanged(auth, async (user) => {
+      window.__authKnown = true;
       if (user) {
+        window.__authGraceWaiting = false;
         window.__startCategoriesListener();
         try { localStorage.setItem("grLoggedIn", "1"); } catch(e){}
         // registerUser / social giriş profil sənədini yazandan sonra sessiyanı özü başladır
@@ -7246,8 +7266,17 @@ function updatePromoBadges(){
         var __hadLogin = false; try { __hadLogin = localStorage.getItem("grLoggedIn") === "1"; } catch(e){}
         if (__hadLogin && !window.__authGraceDone) {
           window.__authGraceDone = true;
-          setTimeout(function(){ if (!auth.currentUser) document.getElementById("auth").style.display = "flex"; }, 3500);
+          window.__authGraceWaiting = true;   // bu müddətdə splash açıq qalır, giriş ekranı çıxmır
+          setTimeout(function(){
+            window.__authGraceWaiting = false;
+            if (!auth.currentUser) {
+              if (window.__hideSplash) window.__hideSplash();
+              document.getElementById("auth").style.display = "flex";
+            }
+          }, 3500);
         } else {
+          window.__authGraceWaiting = false;
+          if (window.__hideSplash) window.__hideSplash();
           document.getElementById("auth").style.display = "flex";
         }
         try { window.__pushGate(function(tapped){ window.initPush(tapped); }); window.initPush(false); } catch(e){}
