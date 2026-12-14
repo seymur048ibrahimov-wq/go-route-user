@@ -4891,25 +4891,26 @@ function updateOrderButton(){
 
 function calculateTotal() {
   if(typeof __expireFlashDiscounts === "function") __expireFlashDiscounts();
-  let subtotal = 0;
-  cartArr.forEach(item => subtotal += item.price);
-  const discounted = Math.max(0, applyDiscountToAmount(subtotal));
-  const deliveryFee = computeDeliveryFee(discounted);
+  const groups = cartRestaurantGroups();
+  let subtotal = 0, discounted = 0, deliveryFee = 0;
+  groups.forEach(g => { subtotal += g.subtotal; discounted += g.discounted; deliveryFee += g.deliveryFee; });
   const grandTotal = discounted + deliveryFee;
   refreshDeliveryNotice();
   const fdBox = document.getElementById("freeDeliveryBar");
-  if(fdBox) fdBox.innerHTML = cartArr.length ? freeDeliveryBarHtml(discounted) : "";
+  if(fdBox) fdBox.innerHTML = groups.length === 1 ? freeDeliveryBarHtml(groups[0].discounted)
+    : (groups.length > 1 ? '<div class="fd-bar"><div class="fd-text">🚚 ' + groups.length + ' restoran — hər biri ayrı kuryerlə çatdırılır, çatdırılma haqqı hər restoran üçün ayrıca hesablanır</div></div>' : "");
 
   const discountLabel = activeCoupon
     ? (activeCoupon.discountType === "fixed" ? `${activeCoupon.discountValue} AZN` : `${activeCoupon.discountValue}%`)
     : "";
 
+  const cartArrLen = cartArr.length;
   const breakdown = document.getElementById("cartBreakdown");
   if(breakdown){
-    breakdown.innerHTML = cartArr.length ? `
+    breakdown.innerHTML = cartArrLen ? `
       <div style="display:flex;justify-content:space-between;"><span>Məhsullar:</span><span>${subtotal.toFixed(2)} AZN</span></div>
       ${activeCoupon ? `<div style="display:flex;justify-content:space-between;color:var(--orange);"><span>Endirim (-${discountLabel}):</span><span>-${(subtotal-discounted).toFixed(2)} AZN</span></div>` : ""}
-      <div style="display:flex;justify-content:space-between;"><span>Çatdırılma:</span><span>${deliveryFee === 0 ? "Pulsuz 🎉" : deliveryFee.toFixed(2) + " AZN"}</span></div>
+      <div style="display:flex;justify-content:space-between;"><span>Çatdırılma${groups.length > 1 ? " (" + groups.length + " restoran)" : ""}:</span><span>${deliveryFee === 0 ? "Pulsuz 🎉" : deliveryFee.toFixed(2) + " AZN"}</span></div>
     ` : "";
   }
   document.getElementById("total").innerText = grandTotal.toFixed(2) + " AZN";
@@ -4923,16 +4924,32 @@ function getEffectivePrice(food){
   return food.price;
 }
 
-// Bir sifariş yalnız BİR restorana gedir. Başqa restoranın məhsulu əlavə edilirsə, müştəridən soruşuruq.
+// Səbətdə fərqli restoranların məhsulları bir yerdə ola bilər.
+// Sifariş verilərkən hər restoran üçün ayrıca sifariş yaradılır (hər birinə ayrı kuryer).
 function ensureSameRestaurantCart(food){
-  if(!food || cartArr.length === 0) return true;
-  const currentId = cartArr[0].restaurantId;
-  if(currentId === food.restaurantId) return true;
-  if(confirm("Səbətdə başqa restoranın məhsulları var. Səbəti təmizləyib bu məhsulu əlavə edək?")){
-    cartArr = [];
-    return true;
-  }
-  return false;
+  return true;
+}
+
+// Səbəti restoranlara görə qruplayır, endirimi və çatdırılma haqqını hər restoran üçün hesablayır
+function cartRestaurantGroups(){
+  const map = new Map();
+  cartArr.forEach(it => {
+    const rid = it.restaurantId || "unknown";
+    if(!map.has(rid)) map.set(rid, { restaurantId: rid, restaurantName: it.restaurantName || it.chain || "Go Route", items: [], subtotal: 0 });
+    const g = map.get(rid);
+    g.items.push(it);
+    g.subtotal += it.price;
+  });
+  const groups = Array.from(map.values());
+  const subtotal = groups.reduce((t, g) => t + g.subtotal, 0);
+  const discountedTotal = Math.max(0, applyDiscountToAmount(subtotal));
+  const ratio = subtotal > 0 ? discountedTotal / subtotal : 1;
+  groups.forEach(g => {
+    g.discounted = g.subtotal * ratio;
+    g.deliveryFee = computeDeliveryFee(g.discounted);
+    g.total = g.discounted + g.deliveryFee;
+  });
+  return groups;
 }
 
 function add(i){
@@ -4956,16 +4973,19 @@ function removeCart(index){
   showToast("❌ Məhsul silindi");
 }
 
-function changeCartItemQty(itemName, amount) {
+function changeCartItemQty(groupIndex, amount) {
+  const g = (window.__cartGroups || [])[groupIndex];
+  if (!g) return;
   if (amount > 0) {
-    const foundIdx = foods.findIndex(f => f.name === itemName);
+    const foundIdx = foods.findIndex(f => f.name === g.name && (f.restaurantId || "unknown") === (g.restaurantId || "unknown"));
     if (foundIdx !== -1) {
       const original = foods[foundIdx];
-      if(!ensureSameRestaurantCart(original)) return;
       cartArr.push({ ...original, price: getEffectivePrice(original), originalPrice: original.price });
+    } else {
+      cartArr.push({ ...g.sample });
     }
   } else {
-    const foundIdx = cartArr.findIndex(item => item.name === itemName);
+    const foundIdx = cartArr.findIndex(item => item.name === g.name && (item.restaurantId || "unknown") === (g.restaurantId || "unknown"));
     if (foundIdx !== -1) cartArr.splice(foundIdx, 1);
   }
   if(window.syncCartToFirebase) window.syncCartToFirebase();
@@ -4978,23 +4998,30 @@ function renderCartItems() {
   
   const groupedCart = {};
   cartArr.forEach(item => {
-    if (!groupedCart[item.name]) {
-      groupedCart[item.name] = { ...item, count: 0, totalPrice: 0 };
+    const key = (item.restaurantId || "unknown") + "||" + item.name;
+    if (!groupedCart[key]) {
+      groupedCart[key] = { ...item, sample: { ...item }, count: 0, totalPrice: 0 };
     }
-    groupedCart[item.name].count++;
-    groupedCart[item.name].totalPrice += item.price;
+    groupedCart[key].count++;
+    groupedCart[key].totalPrice += item.price;
   });
+  const cartGroupsInfo = cartRestaurantGroups();
+  const multiRest = cartGroupsInfo.length > 1;
+  const flatList = Object.values(groupedCart);
+  window.__cartGroups = flatList;
 
-  // Hər maddəni ayrıca "+=" ilə DOM-a yazmaq əvəzinə, əvvəlcə tək string-də
-  // yığırıq və sonda BİR dəfə innerHTML-ə veririk - səbətdə çox məhsul olanda
-  // hər maddədə bütün siyahının təzədən parse/reflow olunmasının qarşısını alır.
   let cartHtml = "";
-  Object.values(groupedCart).forEach(item => {
-    const isDiscounted = item.discountPercent > 0 && item.originalPrice > item.price;
-    const priceLine = isDiscounted
-      ? `<span class="original-price">${item.originalPrice.toFixed(2)} AZN</span> <span class="discount-tag">-${item.discountPercent}%</span> ${item.price.toFixed(2)} AZN × ${item.count} = ${item.totalPrice.toFixed(2)} AZN`
-      : `${item.price.toFixed(2)} AZN × ${item.count} = ${item.totalPrice.toFixed(2)} AZN`;
-    cartHtml += `
+  cartGroupsInfo.forEach(rg => {
+    if (multiRest) {
+      cartHtml += `<div style="margin:14px 0 4px;padding:8px 12px;border-radius:10px;background:rgba(255,140,0,0.12);border:1px solid rgba(255,140,0,0.35);font-weight:bold;font-size:13px;">🍽️ ${escHtml(rg.restaurantName)} <span style="opacity:.7;font-weight:normal;">· ayrıca sifariş və kuryer</span></div>`;
+    }
+    flatList.forEach((item, gi) => {
+      if ((item.restaurantId || "unknown") !== rg.restaurantId) return;
+      const isDiscounted = item.discountPercent > 0 && item.originalPrice > item.price;
+      const priceLine = isDiscounted
+        ? `<span class="original-price">${item.originalPrice.toFixed(2)} AZN</span> <span class="discount-tag">-${item.discountPercent}%</span> ${item.price.toFixed(2)} AZN × ${item.count} = ${item.totalPrice.toFixed(2)} AZN`
+        : `${item.price.toFixed(2)} AZN × ${item.count} = ${item.totalPrice.toFixed(2)} AZN`;
+      cartHtml += `
       <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0;padding:10px;background:#0e0e0e;border-radius:12px;">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;">
           <img src="${optimizeImg(item.img || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200', 160)}" width="52" height="52" style="width:52px;height:52px;border-radius:10px;object-fit:cover;flex-shrink:0;" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200';">
@@ -5004,12 +5031,13 @@ function renderCartItems() {
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
-          <button onclick="changeCartItemQty('${item.name}', -1)" style="width:28px;height:28px;border:none;border-radius:8px;background:#333;color:#fff;cursor:pointer;font-weight:bold;">−</button>
+          <button onclick="changeCartItemQty(${gi}, -1)" style="width:28px;height:28px;border:none;border-radius:8px;background:#333;color:#fff;cursor:pointer;font-weight:bold;">−</button>
           <span style="font-weight:bold;min-width:15px;text-align:center;">${item.count}</span>
-          <button onclick="changeCartItemQty('${item.name}', 1)" style="width:28px;height:28px;border:none;border-radius:8px;background:var(--orange);color:#fff;cursor:pointer;font-weight:bold;">+</button>
+          <button onclick="changeCartItemQty(${gi}, 1)" style="width:28px;height:28px;border:none;border-radius:8px;background:var(--orange);color:#fff;cursor:pointer;font-weight:bold;">+</button>
         </div>
       </div>
     `;
+    });
   });
   window.__setHTMLIfChanged(cartItems, cartHtml);
   calculateTotal();
@@ -6829,98 +6857,104 @@ function updatePromoBadges(){
     }
     document.getElementById("loader").style.display = "flex";
     
-    const totals = window.calculateTotal ? window.calculateTotal() : null;
-    let totalAmount = 0;
-    cartArr.forEach(i => totalAmount += i.price);
-    const itemsSubtotal = totalAmount;
-    let productDiscountTotal = 0;
-    cartArr.forEach(i => { if(i.discountPercent > 0 && i.originalPrice > i.price) productDiscountTotal += (i.originalPrice - i.price); });
-    totalAmount = Math.max(0, applyDiscountToAmount(totalAmount));
-    const couponDiscountAmount = activeCoupon ? Math.max(0, itemsSubtotal - totalAmount) : 0;
+    const groups = cartRestaurantGroups();
     const couponLabel = activeCoupon ? (activeCoupon.discountType === "fixed" ? (activeCoupon.discountValue + " AZN") : (activeCoupon.discountValue + "%")) : null;
-    const deliveryFee = computeDeliveryFee(totalAmount);
-    totalAmount += deliveryFee;
 
     try {
-      const firstItem = cartArr[0];
       const user = window.currentUser;
-      const restaurantId = firstItem.restaurantId;
-
-      if (!restaurantId || restaurantId === "unknown") {
-        throw new Error("Bu məhsul üçün restoran tapılmadı. Səbəti təmizləyib yenidən cəhd edin.");
-      }
-      const restaurantSnap = await getDoc(doc(db, "restaurants", restaurantId));
-      if (!restaurantSnap.exists()) {
-        throw new Error("Bu restoran artıq mövcud deyil.");
-      }
-      const resData = restaurantSnap.data();
-      if (resData.active === false || resData.isVerified === false) {
-        throw new Error("Bu restoran hazırda sifariş qəbul etmir.");
-      }
-      if (resData.autoHours && resData.openTime && resData.closeTime) {
-        const now = new Date();
-        const nowMin = now.getHours() * 60 + now.getMinutes();
-        const [oh, om] = resData.openTime.split(":").map(Number);
-        const [ch, cm] = resData.closeTime.split(":").map(Number);
-        const openMin = oh * 60 + om, closeMin = ch * 60 + cm;
-        let isOpen = true;
-        if (openMin < closeMin) isOpen = nowMin >= openMin && nowMin < closeMin;
-        else if (openMin > closeMin) isOpen = nowMin >= openMin || nowMin < closeMin;
-        if (!isOpen) {
-          throw new Error("Restoran hazırda bağlıdır (iş saatları: " + resData.openTime + "–" + resData.closeTime + ").");
-        }
-      }
       const custLat = parseFloat(localStorage.getItem("userLat")), custLng = parseFloat(localStorage.getItem("userLng"));
       if (isNaN(custLat) || isNaN(custLng)) {
         throw new Error("Çatdırılma ünvanınız təyin olunmayıb. Əvvəl «Məkanımı avtomatik tap» və ya ünvanı əllə seçin.");
       }
-      const resLat = parseFloat(resData.restaurantLat) || 40.4093;
-      const resLng = parseFloat(resData.restaurantLng) || 49.8671;
-      
-      const orderData = {
-        userId: user.uid,
-        customerId: user.uid,
-        customerName: document.getElementById("name").value || "Adsız",
-        customerSurname: document.getElementById("surnameInput").value || "",
-        customerPhone: document.getElementById("phoneInput").value || "Qeyd olunmayıb",
-        customerAddress: document.getElementById("location").value || "Ünvan qeyd olunmayıb",
-        customerLat: custLat,
-        customerLng: custLng,
-        
-        restaurantId: restaurantId || "unknown",
-        restaurantName: firstItem.restaurantName || firstItem.chain || "Go Route",
-        restaurantPhone: firstItem.restaurantPhone || "+994702484852",
-        restaurantAddress: resData.restaurantAddress || firstItem.restaurantAddress || "Bakı",
-        restaurantLat: resLat,
-        restaurantLng: resLng,
-        
-        items: cartArr.map(item => ({
-            name: item.name,
-            price: item.price,
-            unit: item.unit,
-            img: item.img || "",
-            originalPrice: (item.originalPrice > item.price) ? item.originalPrice : item.price,
-            discountPercent: (item.discountPercent > 0 && item.originalPrice > item.price) ? item.discountPercent : 0
-        })),
-        itemsSubtotal: +itemsSubtotal.toFixed(2),
-        productDiscountTotal: +productDiscountTotal.toFixed(2),
-        hasDiscountedItems: productDiscountTotal > 0,
-        couponDiscountAmount: +couponDiscountAmount.toFixed(2),
-        couponLabel: couponLabel,
-        
-        deliveryFee: deliveryFee,
-        note: window.addressNote || "Qeyd yoxdur",
-        totalAmount: totalAmount,
-        paymentMethod: window.selectedPaymentMethod || "cash",
-        paymentMethodLabel: paymentMethodLabel(window.selectedPaymentMethod || "cash"),
-        couponCode: activeCoupon ? activeCoupon.code : null,
-        status: "preparing",
-        restaurantAccepted: false,
-        progress: 20,
-        createdAt: new Date()
-      };
 
-      const orderRef = await addDoc(collection(db, "orders"), orderData);
+      // 1) Əvvəl BÜTÜN restoranları yoxlayırıq - biri uyğun deyilsə heç bir sifariş yaradılmır
+      const prepared = [];
+      for (const g of groups) {
+        const restaurantId = g.restaurantId;
+        if (!restaurantId || restaurantId === "unknown") {
+          throw new Error("Bu məhsul üçün restoran tapılmadı. Səbəti təmizləyib yenidən cəhd edin.");
+        }
+        const restaurantSnap = await getDoc(doc(db, "restaurants", restaurantId));
+        if (!restaurantSnap.exists()) {
+          throw new Error((g.restaurantName || "Restoran") + " artıq mövcud deyil.");
+        }
+        const resData = restaurantSnap.data();
+        if (resData.active === false || resData.isVerified === false) {
+          throw new Error((g.restaurantName || "Restoran") + " hazırda sifariş qəbul etmir.");
+        }
+        if (resData.autoHours && resData.openTime && resData.closeTime) {
+          const now = new Date();
+          const nowMin = now.getHours() * 60 + now.getMinutes();
+          const [oh, om] = resData.openTime.split(":").map(Number);
+          const [ch, cm] = resData.closeTime.split(":").map(Number);
+          const openMin = oh * 60 + om, closeMin = ch * 60 + cm;
+          let isOpen = true;
+          if (openMin < closeMin) isOpen = nowMin >= openMin && nowMin < closeMin;
+          else if (openMin > closeMin) isOpen = nowMin >= openMin || nowMin < closeMin;
+          if (!isOpen) {
+            throw new Error((g.restaurantName || "Restoran") + " hazırda bağlıdır (iş saatları: " + resData.openTime + "–" + resData.closeTime + ").");
+          }
+        }
+        prepared.push({ g, resData });
+      }
+
+      // 2) Hər restoran üçün ayrıca sifariş (ayrı kuryer, ayrı izləmə)
+      const createdIds = [];
+      for (const { g, resData } of prepared) {
+        const firstItem = g.items[0];
+        const resLat = parseFloat(resData.restaurantLat) || 40.4093;
+        const resLng = parseFloat(resData.restaurantLng) || 49.8671;
+        let productDiscountTotal = 0;
+        g.items.forEach(i => { if(i.discountPercent > 0 && i.originalPrice > i.price) productDiscountTotal += (i.originalPrice - i.price); });
+        const couponDiscountAmount = activeCoupon ? Math.max(0, g.subtotal - g.discounted) : 0;
+        const totalAmount = g.discounted + g.deliveryFee;
+
+        const orderData = {
+          userId: user.uid,
+          customerId: user.uid,
+          customerName: document.getElementById("name").value || "Adsız",
+          customerSurname: document.getElementById("surnameInput").value || "",
+          customerPhone: document.getElementById("phoneInput").value || "Qeyd olunmayıb",
+          customerAddress: document.getElementById("location").value || "Ünvan qeyd olunmayıb",
+          customerLat: custLat,
+          customerLng: custLng,
+
+          restaurantId: g.restaurantId,
+          restaurantName: firstItem.restaurantName || firstItem.chain || "Go Route",
+          restaurantPhone: firstItem.restaurantPhone || "+994702484852",
+          restaurantAddress: resData.restaurantAddress || firstItem.restaurantAddress || "Bakı",
+          restaurantLat: resLat,
+          restaurantLng: resLng,
+
+          items: g.items.map(item => ({
+              name: item.name,
+              price: item.price,
+              unit: item.unit,
+              img: item.img || "",
+              originalPrice: (item.originalPrice > item.price) ? item.originalPrice : item.price,
+              discountPercent: (item.discountPercent > 0 && item.originalPrice > item.price) ? item.discountPercent : 0
+          })),
+          itemsSubtotal: +g.subtotal.toFixed(2),
+          productDiscountTotal: +productDiscountTotal.toFixed(2),
+          hasDiscountedItems: productDiscountTotal > 0,
+          couponDiscountAmount: +couponDiscountAmount.toFixed(2),
+          couponLabel: couponLabel,
+
+          deliveryFee: g.deliveryFee,
+          note: window.addressNote || "Qeyd yoxdur",
+          totalAmount: totalAmount,
+          paymentMethod: window.selectedPaymentMethod || "cash",
+          paymentMethodLabel: paymentMethodLabel(window.selectedPaymentMethod || "cash"),
+          couponCode: activeCoupon ? activeCoupon.code : null,
+          multiRestaurantGroup: groups.length > 1,
+          status: "preparing",
+          restaurantAccepted: false,
+          progress: 20,
+          createdAt: new Date()
+        };
+        const orderRef = await addDoc(collection(db, "orders"), orderData);
+        createdIds.push(orderRef.id);
+      }
 
       if(activeCoupon){
         const usedPromo = (window.promoCodesCache || []).find(p => p.code === activeCoupon.code);
@@ -6941,10 +6975,12 @@ function updatePromoBadges(){
       document.getElementById("loader").style.display = "none";
       toggleCart();
       toggleTracking();
-      if(window.showToast) window.showToast("✅ Sifariş uğurla göndərildi!");
+      if(window.showToast) window.showToast(createdIds.length > 1
+        ? "✅ " + createdIds.length + " sifariş göndərildi (hər restoran ayrıca)!"
+        : "✅ Sifariş uğurla göndərildi!");
 
       if(window.refreshGiftCounter) window.refreshGiftCounter();
-      listenToActiveOrder(orderRef.id);
+      listenToActiveOrder(createdIds[0]);
 
     } catch(e) {
       document.getElementById("loader").style.display = "none";
