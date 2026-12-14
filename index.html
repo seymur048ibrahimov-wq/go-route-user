@@ -5786,7 +5786,7 @@ function updatePromoBadges(){
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
-  import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser, updateProfile } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
+  import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser, updateProfile } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
   import * as firestoreModule from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 
   window.firebaseFirestore = firestoreModule;
@@ -5804,7 +5804,10 @@ function updatePromoBadges(){
 
   /* Ayrı ad: eyni telefonda müştəri və kuryer tətbiqi bir-birinin girişini pozmasın */
   const app = initializeApp(firebaseConfig, "bakugo-musteri");
-  const auth = getAuth(app);
+  /* Giriş yaddaşı: əvvəl IndexedDB, olmasa localStorage — bir dəfə girəndən sonra çıxış etməyənə qədər açıq qalır */
+  let auth;
+  try { auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] }); }
+  catch (e) { auth = getAuth(app); }
   /* Uzun müddət açılmasa da telefon giriş məlumatını silməsin */
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); } catch (e) {}
   const db = getFirestore(app);
@@ -5850,9 +5853,9 @@ function updatePromoBadges(){
         /* Cihaz serverdə qeyd olunur (hesab olsa da, olmasa da) */
         try {
           const fn = await import("https://www.gstatic.com/firebasejs/12.15.0/firebase-functions.js");
-          await fn.httpsCallable(fn.getFunctions(app, "europe-west1"), "registerPush")({ token });
+          await fn.httpsCallable(fn.getFunctions(app, "europe-west1"), "registerPush")({ token, role: "customer" });
         } catch (e) { console.warn("Cihaz qeydiyyatı alınmadı:", e); }
-        if (window.currentUser) await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
+        if (window.currentUser) await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokens: firestoreModule.arrayUnion(token), fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
         localStorage.setItem("pushEnabled", "1");
         if (interactive) say("🔔 Bildirişlər aktivdir");
         window.__pushAnnounced = true;
@@ -6478,6 +6481,7 @@ function updatePromoBadges(){
   };
 
   window.logout = async function() {
+    try { localStorage.removeItem("grLoggedIn"); } catch(e){}
     await signOut(auth);
     location.reload();
   };
@@ -7230,13 +7234,21 @@ function updatePromoBadges(){
     onAuthStateChanged(auth, async (user) => {
       if (user) {
         window.__startCategoriesListener();
+        try { localStorage.setItem("grLoggedIn", "1"); } catch(e){}
         // registerUser / social giriş profil sənədini yazandan sonra sessiyanı özü başladır
         if (window.__authBusy) return;
         await startCustomerSession(user);
       } else {
         window.__sessionUid = null;
         window.currentUser = null;
-        document.getElementById("auth").style.display = "flex";
+        /* Əvvəl daxil olmuşdusa, giriş ekranını göstərməzdən əvvəl saxlanmış sessiyanın bərpasını gözlə */
+        var __hadLogin = false; try { __hadLogin = localStorage.getItem("grLoggedIn") === "1"; } catch(e){}
+        if (__hadLogin && !window.__authGraceDone) {
+          window.__authGraceDone = true;
+          setTimeout(function(){ if (!auth.currentUser) document.getElementById("auth").style.display = "flex"; }, 3500);
+        } else {
+          document.getElementById("auth").style.display = "flex";
+        }
         try { window.__pushGate(function(tapped){ window.initPush(tapped); }); window.initPush(false); } catch(e){}
       }
     });
