@@ -3,7 +3,7 @@
    2) Firebase Cloud Messaging — tətbiq bağlı olanda push bildirişləri
    Bu fayl index.html ilə EYNİ qovluqda olmalıdır. */
 
-const CACHE = 'goroute-musteri-v2';
+const CACHE = 'goroute-musteri-v3';
 const PRECACHE = [
   './',
   './index.html',
