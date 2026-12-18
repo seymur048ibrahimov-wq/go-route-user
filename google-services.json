@@ -1,0 +1,124 @@
+{
+  "project_info": {
+    "project_number": "568740538737",
+    "project_id": "bkaugo",
+    "storage_bucket": "bkaugo.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:568740538737:android:1ad626ce2417d326a1aed0",
+        "android_client_info": {
+          "package_name": "com.goroute.kuryer"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "568740538737-0oisgqhl2nn2vkm41b2feqlh8j8u80ft.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.goroute.kuryer",
+            "certificate_hash": "4ac4fe6276f0016458db7055bda858a2a708b263"
+          }
+        },
+        {
+          "client_id": "568740538737-a3rjf5r0hsgs1f7spa5kh6bj3516at92.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.goroute.kuryer",
+            "certificate_hash": "ce7cc0e88c48e91610448cabb0795e72ee50f28c"
+          }
+        },
+        {
+          "client_id": "568740538737-cu3d0p20tg1uac7thsiffvqvugtve4ej.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.goroute.kuryer",
+            "certificate_hash": "fee3b919365c14cbd103089576975a691708a557"
+          }
+        },
+        {
+          "client_id": "568740538737-ivt5jcbre947ar7q8sifoiit41c8q5b3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.goroute.kuryer",
+            "certificate_hash": "f9e6d804648488012056aba0224002028d06a142"
+          }
+        },
+        {
+          "client_id": "568740538737-moubrrhvs7q11n9k5brue4ed4u9am31p.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCHykcioA7_IgVMYPFAgotPa5P2dh7vJiw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "568740538737-moubrrhvs7q11n9k5brue4ed4u9am31p.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:568740538737:android:14102c700ffdb379a1aed0",
+        "android_client_info": {
+          "package_name": "com.goroute.user"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "568740538737-4kihd4vq1d3rdf91u8q2msc4p4qj4g7m.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.goroute.user",
+            "certificate_hash": "baf907b2bd2a71b2a58bcb2dd5984eb4c07c866f"
+          }
+        },
+        {
+          "client_id": "568740538737-52fj45ir2ja7f535d06fchkt0pbmh5e4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.goroute.user",
+            "certificate_hash": "1079b0721fe14a125ff2b5e3cfb5ce7ab5515c6d"
+          }
+        },
+        {
+          "client_id": "568740538737-v38lkr21dqnjiqbvi3k1rm5mgc0m4p9l.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.goroute.user",
+            "certificate_hash": "78de28b518d4a99cfe74358926ed9fc2facb4afe"
+          }
+        },
+        {
+          "client_id": "568740538737-moubrrhvs7q11n9k5brue4ed4u9am31p.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCHykcioA7_IgVMYPFAgotPa5P2dh7vJiw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "568740538737-moubrrhvs7q11n9k5brue4ed4u9am31p.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
