@@ -56,3 +56,43 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
+
+  # ===== Native Android (Google giriş + push bildirişi) — ANDROID-QURASDIRMA.md =====
+  android-release:
+    name: Go Route Android (AAB)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      node: 20
+      java: 21
+      android_signing:
+        - goroute_user_keystore   # Codemagic → Teams → Code signing identities → Android keystores (Play-ə ilk yüklənən PWABuilder açarı)
+      vars:
+        PACKAGE_NAME: "com.goroute.user"
+        VERSION_CODE_BASE: "1000"   # Play-dəki ən son versionCode-dan BÖYÜK olmalıdır
+    scripts:
+      - name: Paketləri quraşdır
+        script: npm install
+      - name: Veb faylları www/ qovluğuna yığ
+        script: node scripts/build-www.js
+      - name: Android ayarlarını hazırla
+        script: node scripts/android-setup.js prepare
+      - name: Android layihəsini yarat
+        script: npx cap add android
+      - name: Ikon yarat
+        script: npx capacitor-assets generate --android --iconBackgroundColor '#000000'
+      - name: Native Google giriş və push kodunu əlavə et
+        script: |
+          export ANDROID_VERSION_CODE=$((VERSION_CODE_BASE + BUILD_NUMBER))
+          export ANDROID_VERSION_NAME="2.0.$BUILD_NUMBER"
+          node scripts/android-setup.js patch
+      - name: Sinxronlaşdır
+        script: npx cap sync android
+      - name: AAB və APK qur
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease
+    artifacts:
+      - android/app/build/outputs/bundle/release/*.aab
+      - android/app/build/outputs/apk/release/*.apk

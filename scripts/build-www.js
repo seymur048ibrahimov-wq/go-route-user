@@ -6,7 +6,7 @@ const root = path.join(__dirname, '..');
 const out = path.join(root, 'www');
 const files = fs.readdirSync(root).filter(f =>
   /\.(html|png|json|js)$/i.test(f) &&
-  !['package.json', 'package-lock.json', 'capacitor.config.json'].includes(f) &&
+  !['package.json', 'package-lock.json', 'capacitor.config.json', 'google-services.json'].includes(f) &&
   !/^assetlinks/i.test(f) &&
   !/^(ss-|feature-graphic)/i.test(f)
 );

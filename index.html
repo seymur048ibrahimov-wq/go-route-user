@@ -822,6 +822,67 @@
   });
 </script>
 <script>
+/* Native Android qabığı (Go Route, Capacitor): Android WebView-da veb "Notification" və veb push yoxdur.
+   Google giriş, push token və bildiriş icazəsini native modul (GoRouteNative) verir. */
+(function(){
+  window.__nativeAndroid = /GoRouteNative/.test(navigator.userAgent || "");
+  window.__native = function(){
+    try { return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GoRouteNative) || null; } catch(e){ return null; }
+  };
+  window.__waitNative = async function(){
+    for (var i = 0; i < 40; i++) { var p = window.__native(); if (p) return p; await new Promise(function(r){ setTimeout(r, 150); }); }
+    return null;
+  };
+  if (!window.__nativeAndroid) return;
+  var saved = "default";
+  try { if (localStorage.getItem("nativeNotifGranted") === "1") saved = "granted"; } catch(e){}
+  if (!("Notification" in window)) {
+    window.Notification = function(){};
+    window.Notification.permission = saved;
+    window.Notification.requestPermission = async function(){
+      try {
+        var P = await window.__waitNative();
+        var r = P ? await P.askNotifications() : { enabled: false };
+        window.Notification.permission = r && r.enabled ? "granted" : "denied";
+        try { localStorage.setItem("nativeNotifGranted", r && r.enabled ? "1" : "0"); } catch(e){}
+      } catch(e){ window.Notification.permission = "denied"; }
+      return window.Notification.permission;
+    };
+  }
+  /* Real icazə vəziyyətini native-dən oxu */
+  (async function(){
+    try {
+      var P = await window.__waitNative(); if (!P) return;
+      var i = await P.getInfo();
+      window.Notification.permission = i && i.enabled ? "granted" : (window.Notification.permission === "denied" ? "denied" : "default");
+      try { localStorage.setItem("nativeNotifGranted", i && i.enabled ? "1" : "0"); } catch(e){}
+    } catch(e){}
+  })();
+  /* Native Google giriş: idToken → Firebase credential */
+  window.__nativeGoogleIdToken = async function(){
+    var P = await window.__waitNative();
+    if (!P) throw { code: "native/no-plugin", message: "Native modul tapılmadı" };
+    var r = await P.googleSignIn({ serverClientId: "568740538737-moubrrhvs7q11n9k5brue4ed4u9am31p.apps.googleusercontent.com" });
+    return r.idToken;
+  };
+  window.__explainNativeGoogleError = function(e){
+    var raw = String((e && (e.message || e.errorMessage)) || e || "");
+    var low = raw.toLowerCase();
+    var tech = raw.replace(/\s+/g, " ").slice(0, 600);
+    var msg;
+    if (/artıq davam edir/.test(low)) return "";
+    if (/12502/.test(low)) msg = "Google giriş pəncərəsi hazırda məşğuldur. Tətbiqi tam bağlayıb yenidən açın və düyməyə yalnız 1 dəfə toxunun.";
+    else if (/reauth|\[16\]/.test(low)) msg = "Telefondakı Google hesabı yenidən doğrulama istəyir. Ayarlar → Hesablar → Google bölməsində hesaba yenidən daxil olun, sonra yenidən cəhd edin.";
+    else if (/no credentials|nocredential|hesab tapılmadı/.test(low)) msg = "Telefonda Google hesabı tapılmadı. Ayarlar → Hesablar bölməsində Google hesabı əlavə edin.";
+    else if (/kod 10\b|developer_error|\[10\]/.test(low)) msg = "Tətbiqin imza açarı Google ayarları ilə uyğun gəlmir (kod 10). Admin ilə əlaqə saxlayın.";
+    else if (/kod 7\b|network|timeout|unable to resolve/.test(low)) msg = "İnternet bağlantısı problemi. Bağlantını yoxlayıb yenidən cəhd edin.";
+    else if (/cancel|ləğv/.test(low)) return "Giriş ləğv edildi.";
+    else msg = "Google ilə giriş alınmadı. E-poçt və şifrə ilə daxil ola bilərsiniz.";
+    return msg + " [" + tech.replace(/:/g, ":\u200b") + "]";
+  };
+})();
+</script>
+<script>
   // Offline keş: sw.js faylı index.html ilə EYNİ qovluqda olmalıdır (Firebase Hosting/serverdə).
   // Bu, ikinci açılışı ani edir və internetsiz halda son görülən ekranı göstərir.
   // Firestore canlı data (qiymət, sifariş statusu) sw.js daxilində KEŞLƏNMİR - həmişə tikilir.
@@ -5805,7 +5866,7 @@ function updatePromoBadges(){
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
-  import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser, updateProfile } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
+  import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential, getRedirectResult, signOut, onAuthStateChanged, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser, updateProfile } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
   import * as firestoreModule from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 
   window.firebaseFirestore = firestoreModule;
@@ -5854,8 +5915,8 @@ function updatePromoBadges(){
     if (__pushBusy) return;
     __pushBusy = true;
     try {
-      const msgMod = await import("https://www.gstatic.com/firebasejs/12.15.0/firebase-messaging.js");
-      if (!(await msgMod.isSupported().catch(() => false))) { say("Bu cihaz push bildirişlərini dəstəkləmir"); return; }
+      const msgMod = window.__nativeAndroid ? null : await import("https://www.gstatic.com/firebasejs/12.15.0/firebase-messaging.js");
+      if (msgMod && !(await msgMod.isSupported().catch(() => false))) { say("Bu cihaz push bildirişlərini dəstəkləmir"); return; }
       let perm = Notification.permission;
       if (perm === "default") {
         if (!interactive) return; /* icazəni __pushGate pəncərəsi soruşur */
@@ -5864,9 +5925,16 @@ function updatePromoBadges(){
       const box = document.getElementById("notifPermBox");
       if (box) box.style.display = perm === "granted" ? "none" : "block";
       if (perm !== "granted") { say("🔕 Bildiriş icazəsi bağlıdır. Telefon Ayarlar → Tətbiqlər → Go Route → Bildirişlər"); return; }
-      const reg = (await (window.__swReady || Promise.resolve(null))) || await navigator.serviceWorker.register("./sw.js", { scope: "./" });
-      await navigator.serviceWorker.ready;
-      const token = await msgMod.getToken(msgMod.getMessaging(app), { serviceWorkerRegistration: reg });
+      let token;
+      if (window.__nativeAndroid) {
+        const NP = await window.__waitNative();
+        if (!NP) { say("Native modul tapılmadı"); return; }
+        token = (await NP.getToken()).token;
+      } else {
+        const reg = (await (window.__swReady || Promise.resolve(null))) || await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+        await navigator.serviceWorker.ready;
+        token = await msgMod.getToken(msgMod.getMessaging(app), { serviceWorkerRegistration: reg });
+      }
       if (token) {
         /* Hər dəfə yazırıq: server etibarsız tokeni silə bilər, keş onu geri yazmağa mane olurdu */
         /* Cihaz serverdə qeyd olunur (hesab olsa da, olmasa da) */
@@ -6343,7 +6411,10 @@ function updatePromoBadges(){
   (function hideSocialInEmbeddedWebView(){
     const ua = navigator.userAgent || "";
     const embedded = /; wv\)|\bwv\b/.test(ua) || (/(iPhone|iPad|iPod)/.test(ua) && !/Safari/.test(ua)) || !!window.Capacitor || !!window.cordova;
-    if (embedded) ["googleBtn", "appleBtn"].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = "none"; });
+    if (embedded) ["googleBtn", "appleBtn"].forEach(id => {
+      if (id === "googleBtn" && window.__nativeAndroid) return; /* native Android: Google düyməsi qalır (native giriş) */
+      const b = document.getElementById(id); if (b) b.style.display = "none";
+    });
   })();
 
   window.googleLogin = async function() {
@@ -6357,7 +6428,9 @@ function updatePromoBadges(){
     setSocialBtnLoading("googleBtn", true);
     window.__authBusy = true;
     try {
-      const result = await signInWithPopup(auth, provider);
+      const result = window.__nativeAndroid
+        ? await signInWithCredential(auth, GoogleAuthProvider.credential(await window.__nativeGoogleIdToken()))
+        : await signInWithPopup(auth, provider);
       await finishSocialLogin(result.user);
       window.__authBusy = false;
       await startCustomerSession(result.user);
@@ -6372,8 +6445,10 @@ function updatePromoBadges(){
       } else {
         console.error("Google giriş xətası:", err);
         let msg = mapAuthError(err);
+        if (window.__nativeAndroid && !err.code) msg = window.__explainNativeGoogleError(err);
+        if (window.__nativeAndroid && err.code === "native/no-plugin") msg = window.__explainNativeGoogleError(err);
         if(err.code === "permission-denied" || /insufficient permissions/i.test(err.message || "")) msg = "Profil yazıla bilmədi (Firestore qaydaları users sənədinə yazmağa icazə verməlidir).";
-        if(window.showToast) window.showToast("❌ " + msg); else alert(msg);
+        if(msg){ if(window.showToast) window.showToast("❌ " + msg); else alert(msg); }
       }
     } finally {
       window.__authBusy = false;
