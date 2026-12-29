@@ -3205,8 +3205,8 @@ function buildCardsHtml(items, globalSearch){
         ${((window.__adultCats && window.__adultCats.has(f.category)) || f.alcohol === true) ? '<div style="position:absolute;top:6px;right:8px;z-index:6;background:#d40000;color:#fff;font-size:10px;font-weight:bold;padding:2px 6px;border-radius:6px;">🔞 18+</div>' : ''}
         <img src="${optimizeImg(f.img, 360)}" width="360" height="270" loading="lazy" decoding="async" fetchpriority="low" alt="" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=360&q=60';" onclick="openProduct(${i})">
         <div class="card-info">
-          ${globalSearch ? `<div style="font-size: 11px; color: var(--orange); margin-bottom: 4px; font-weight: 600; text-transform: uppercase;">${f.category}</div>` : ''}
-          <h3>${f.name}</h3>
+          ${globalSearch ? `<div style="font-size: 11px; color: var(--orange); margin-bottom: 4px; font-weight: 600; text-transform: uppercase;">${escHtml(f.category)}</div>` : ''}
+          <h3>${escHtml(f.name)}</h3>
           <div class="rating">⭐ ${avgRating}</div>
           ${priceHtml}
           <button onclick="add(${i})">+ Səbətə</button>
@@ -3371,7 +3371,7 @@ async function render(searchText = "", globalSearch = false){
             <div class="chain-header-left">
               <div class="chain-icon">${chainIconHtml}</div>
               <div style="min-width:0;">
-                <div class="chain-name">${chainKey}</div>
+                <div class="chain-name">${escHtml(chainKey)}</div>
                 ${chainAddr ? `<div class="chain-addr">📌 ${chainAddr}</div>` : ''}
                 <div class="chain-badges">
                   <span class="chain-badge rating">⭐ ${chainAvgRating}</span>
@@ -4750,16 +4750,25 @@ function messageCourier(){
   window.open("https://wa.me/" + phone.replace(/[^0-9]/g,''), "_blank");
 }
 
+/* Ləğv yalnız kuryer qəbul etməyibsə (tranzaksiya ilə) */
+async function cancelOrderSafe(orderId){
+const { runTransaction, doc } = window.firebaseFirestore;
+await runTransaction(db, async (tx) => {
+const ref = doc(db, "orders", orderId), snap = await tx.get(ref);
+if(!snap.exists() || ["preparing","searching_courier","courier_not_found"].indexOf(snap.data().status) === -1) throw new Error("TOO_LATE");
+tx.update(ref, { status: "cancelled", progress: 0, cancelledAt: Date.now() });
+});
+}
+
 async function cancelActiveOrder(){
   if(!activeOrderId) return;
   if(!confirm("Sifarişi ləğv etmək istədiyinizə əminsiniz?")) return;
   try {
-    const { doc, updateDoc } = window.firebaseFirestore;
-    await updateDoc(doc(db, "orders", activeOrderId), { status: "cancelled", progress: 0 });
+    await cancelOrderSafe(activeOrderId);
     showToast("❌ Sifariş ləğv edildi");
     document.getElementById("cancelOrderBox").style.display = "none";
     stopAllOrderCountdowns();
-  } catch(e){ showToast("❌ Xəta: sifariş ləğv edilmədi"); }
+  } catch(e){ showToast(e.message === "TOO_LATE" ? "Kuryer artıq qəbul edib, ləğv etmək olmur" : "❌ Xəta: sifariş ləğv edilmədi"); }
 }
 
 /* ===== Kataloq çarxı: sağdan-sola fırlatma, seçilən həmişə düz ortada ===== */
@@ -5098,7 +5107,7 @@ function renderCartItems() {
         <div style="display:flex;align-items:center;gap:10px;min-width:0;">
           <img src="${optimizeImg(item.img || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200', 160)}" width="52" height="52" style="width:52px;height:52px;border-radius:10px;object-fit:cover;flex-shrink:0;" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200';">
           <div>
-            <div style="font-weight:bold;">${item.name}</div>
+            <div style="font-weight:bold;">${escHtml(item.name)}</div>
             <div style="font-size:13px;opacity:.7;margin-top:4px;">${priceLine}</div>
           </div>
         </div>
@@ -5151,7 +5160,7 @@ function renderFavorites(){
     favHtml += `
       <div class="notif-top">
         <img src="${optimizeImg(f.img, 400)}" style="width:100%;height:120px;object-fit:cover;border-radius:10px;" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400';">
-        <h3 style="margin-top:10px;">${f.name}</h3>
+        <h3 style="margin-top:10px;">${escHtml(f.name)}</h3>
         <div class="rating">⭐ ${f.rating || '5.0'}</div>
         <div class="price">${f.price.toFixed(2)} AZN / ${f.unit || 'ədəd'}</div>
       </div>
@@ -5202,9 +5211,9 @@ function renderReviews(foodName){
   }
   box.innerHTML = list.map(r => `
     <div class="review-item">
-      <div style="color:#ffd700;">${"★".repeat(r.stars)}${"☆".repeat(5-r.stars)}</div>
-      <div style="font-size:13px;margin-top:5px;">${r.text || ""}</div>
-      <div style="font-size:11px;opacity:.5;margin-top:5px;">${r.userName || "İstifadəçi"}</div>
+      <div style="color:#ffd700;">${"★".repeat(Math.max(0, Math.min(5, Math.round(+r.stars || 0))))}${"☆".repeat(5 - Math.max(0, Math.min(5, Math.round(+r.stars || 0))))}</div>
+      <div style="font-size:13px;margin-top:5px;">${escHtml(r.text || "")}</div>
+      <div style="font-size:11px;opacity:.5;margin-top:5px;">${escHtml(r.userName || "İstifadəçi")}</div>
     </div>
   `).join("");
 }
@@ -5527,7 +5536,7 @@ function sendMessage(){
   const text = input.value.trim();
   if(!text) return;
 
-  messages.innerHTML += `<div style="margin:10px 0;display:flex;justify-content:flex-end;"><div style="background:var(--orange);padding:12px;border-radius:14px;max-width:80%;">${text}</div></div>`;
+  messages.innerHTML += `<div style="margin:10px 0;display:flex;justify-content:flex-end;"><div style="background:var(--orange);padding:12px;border-radius:14px;max-width:80%;">${escHtml(text)}</div></div>`;
   input.value = ""; messages.scrollTop = messages.scrollHeight;
 
   setTimeout(()=>{
@@ -5617,8 +5626,8 @@ function renderNotifications(){
     const time = n.createdAt ? new Date(n.createdAt.seconds ? n.createdAt.seconds*1000 : n.createdAt).toLocaleString() : "";
     return `
       <div class="notif-item ${isUnread ? 'unread' : ''}">
-        <strong>${n.title || 'Bildiriş'}</strong>
-        <div style="font-size:13px;margin-top:5px;opacity:.85;">${n.body || ''}</div>
+        <strong>${escHtml(n.title || 'Bildiriş')}</strong>
+        <div style="font-size:13px;margin-top:5px;opacity:.85;">${escHtml(n.body || '')}</div>
         <div class="notif-time">${time}</div>
       </div>
     `;
@@ -5817,7 +5826,7 @@ function renderPromoCodesList(){
     const minOrderLabel = p.minOrderAmount > 0 ? ` · min. sifariş ${p.minOrderAmount} AZN` : "";
     return `
       <div class="notif-item ${isNew ? 'unread' : ''}" style="cursor:pointer;" onclick="document.getElementById('couponInput').value='${p.code}';">
-        <strong>🎁 ${p.code}</strong>
+        <strong>🎁 ${escHtml(p.code)}</strong>
         <div style="font-size:13px;margin-top:5px;opacity:.85;">${discountLabel}${minOrderLabel}</div>
       </div>
     `;
@@ -5936,6 +5945,7 @@ function updatePromoBadges(){
         } catch (e) { console.warn("Cihaz qeydiyyatı alınmadı:", e); }
         if (window.currentUser) await setDoc(doc(db, "users", window.currentUser.uid), { fcmToken: token, fcmTokens: firestoreModule.arrayUnion(token), fcmTokenUpdatedAt: new Date(), pushEnabled: true }, { merge: true });
         localStorage.setItem("pushEnabled", "1");
+      localStorage.setItem("grPushToken", token);
         if (interactive) say("🔔 Bildirişlər aktivdir");
         window.__pushAnnounced = true;
       }
@@ -6568,6 +6578,15 @@ function updatePromoBadges(){
 
   window.logout = async function() {
     try { localStorage.removeItem("grLoggedIn"); } catch(e){}
+  try {
+    const tk = localStorage.getItem("grPushToken");
+    if (tk && auth.currentUser) {
+      const uref = doc(db, "users", auth.currentUser.uid), us = await getDoc(uref);
+      const upd = { fcmTokens: firestoreModule.arrayRemove(tk) };
+      if (us.exists() && us.data().fcmToken === tk) upd.fcmToken = firestoreModule.deleteField();
+      await updateDoc(uref, upd);
+    }
+  } catch(e){ console.warn("Bildiriş tokeni silinmədi:", e); }
     await signOut(auth);
     location.reload();
   };
@@ -6990,7 +7009,45 @@ function updatePromoBadges(){
       }
 
       // 2) Hər restoran üçün ayrıca sifariş (ayrı kuryer, ayrı izləmə)
-      const createdIds = [];
+      /* Qiymət, mövcudluq və kupon sifariş anında serverdəki məlumatla yenidən yoxlanır */
+    let priceChanged = false;
+    for (const { g } of prepared) {
+      const ps = await firestoreModule.getDocs(query(collection(db, "products"), where("restaurantId", "==", g.restaurantId)));
+      const list = ps.docs.map(d => d.data());
+      for (const item of g.items) {
+        const same = list.filter(p => (p.name || "Adsız məhsul") === item.name);
+        const avail = same.filter(p => !(p.soldOut === true && (!p.soldOutUntil || p.soldOutUntil > Date.now())));
+        if (!avail.length) throw new Error(item.name + " artıq mövcud deyil. Səbətdən silin.");
+        const offers = avail.map(p => {
+          const base = parseFloat(p.price) || 0, ends = Number(p.discountEndsAt) || 0;
+          const pct = (ends > 0 && ends <= Date.now()) ? 0 : (parseFloat(p.discountPercent) || 0);
+          return { base, pct, ends, price: getEffectivePrice({ price: base, discountPercent: pct }) };
+        });
+        if (!offers.some(o => Math.abs(o.price - item.price) < 0.001)) {
+          const o = offers[0];
+          item.price = o.price; item.originalPrice = o.base; item.discountPercent = o.pct; item.discountEndsAt = o.ends;
+          priceChanged = true;
+        }
+      }
+    }
+    if (activeCoupon) {
+      const cs = await firestoreModule.getDocs(query(collection(db, "promoCodes"), where("active", "==", true)));
+      const found = cs.docs.map(d => Object.assign({ id: d.id }, d.data())).find(p => (p.code || "").toUpperCase() === String(activeCoupon.code).toUpperCase());
+      const sub = cartArr.reduce((t, i) => t + i.price, 0);
+      const today = new Date().toISOString().slice(0, 10);
+      if (!found || (found.expiryDate && found.expiryDate < today) || (found.maxUses != null && (found.usedCount || 0) >= found.maxUses)
+          || (found.minOrderAmount > 0 && sub < found.minOrderAmount)
+          || found.discountType !== activeCoupon.discountType || Number(found.discountValue) !== Number(activeCoupon.discountValue)) {
+        activeCoupon = null; renderCartItems();
+        throw new Error("Kupon artıq bu sifarişə tətbiq olunmur. Məbləği yoxlayıb yenidən sifariş verin.");
+      }
+    }
+    if (priceChanged) {
+      window.syncCartToFirebase(); renderCartItems();
+      throw new Error("Bəzi qiymətlər dəyişib. Yeni məbləği yoxlayıb yenidən sifariş verin.");
+    }
+
+    const createdIds = [];
       for (const { g, resData } of prepared) {
         const firstItem = g.items[0];
         const resLat = parseFloat(resData.restaurantLat) || 40.4093;
@@ -7038,6 +7095,7 @@ function updatePromoBadges(){
           paymentMethodLabel: paymentMethodLabel(window.selectedPaymentMethod || "cash"),
           couponCode: activeCoupon ? activeCoupon.code : null,
           multiRestaurantGroup: groups.length > 1,
+        ...(resData.commission != null ? { commissionRate: Number(resData.commission) || 0 } : {}),
           status: "preparing",
           restaurantAccepted: false,
           progress: 20,
@@ -7051,7 +7109,7 @@ function updatePromoBadges(){
         const usedPromo = (window.promoCodesCache || []).find(p => p.code === activeCoupon.code);
         if(usedPromo){
           try {
-            await updateDoc(doc(db, "promoCodes", usedPromo.id), { usedCount: (usedPromo.usedCount || 0) + 1 });
+            await updateDoc(doc(db, "promoCodes", usedPromo.id), { usedCount: firestoreModule.increment(1) });
           } catch(e) { console.error("Promo istifadə sayı yenilənmədi:", e); }
         }
         activeCoupon = null;
@@ -7214,9 +7272,9 @@ function updatePromoBadges(){
   window.cancelOrderFromHistory = async function(orderId){
     if(!confirm("Sifarişi ləğv etmək istədiyinizə əminsiniz?")) return;
     try {
-      await updateDoc(doc(db, "orders", orderId), { status: "cancelled", progress: 0 });
+      await cancelOrderSafe(orderId);
       if(window.showToast) window.showToast("❌ Sifariş ləğv edildi");
-    } catch(e){ if(window.showToast) window.showToast("❌ Xəta baş verdi"); }
+    } catch(e){ if(window.showToast) window.showToast(e.message === "TOO_LATE" ? "Kuryer artıq qəbul edib, ləğv etmək olmur" : "❌ Xəta baş verdi"); }
   };
 
     async function startCustomerSession(user) {
