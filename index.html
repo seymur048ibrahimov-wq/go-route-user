@@ -3951,7 +3951,10 @@ function toggleNotif(){
   markNotificationsRead();
 }
 function toggleAccount(){document.getElementById("account").classList.toggle("active");}
-function toggleCart(){document.getElementById("cart").classList.toggle("active");}
+function toggleCart(){
+  const open = document.getElementById("cart").classList.toggle("active");
+  if(open && typeof refreshStoreOps === "function") refreshStoreOps().then(() => renderCartItems()).catch(() => {});
+}
 function toggleFavorites(){document.getElementById("favoritesPanel").classList.toggle("active");}
 function togglePayment(){document.getElementById("paymentPanel").classList.toggle("active");}
 function toggleTheme(){document.getElementById("themePanel").classList.toggle("active");}
@@ -4121,7 +4124,8 @@ async function getRealRoadRoute(lat1, lon1, lat2, lon2){
    2) Kuryerin müştəriyə çatma vaxtı: kuryerin (courierId ilə) real
       koordinatları ilə müştərinin koordinatları arasındakı məsafəyə görə
       HƏR SANİYƏ yenidən hesablanır və geriyə doğru sayğac kimi göstərilir. */
-const PREP_TIME_SECONDS = 210;           // 3.5 dəq - restoran hazırlıq vaxtı (sabit)
+const PREP_TIME_SECONDS = 900;           // restoran hələ vaxt verməyibsə ehtiyat dəyər (15 dəq)
+let __prepKey = null;
 const COURIER_AVG_SPEED_KMH = 22;        // kuryerin orta hərəkət sürəti (şəhər daxili)
 const COURIER_MIN_ETA_SECONDS = 60;      // minimum göstərilən çatma vaxtı
 
@@ -4145,7 +4149,8 @@ function stopAllOrderCountdowns(){
 }
 
 // Restoranın 3.5 dəqiqəlik hazırlıq sayğacı - sifarişin yaradıldığı andan hesablanır
-function startPrepCountdown(createdAtMs){
+function startPrepCountdown(createdAtMs, totalSec){
+  totalSec = totalSec > 0 ? totalSec : PREP_TIME_SECONDS;
   if(prepCountdownInterval){ clearInterval(prepCountdownInterval); prepCountdownInterval = null; }
   if(etaCountdownInterval){ clearInterval(etaCountdownInterval); etaCountdownInterval = null; }
 
@@ -4158,11 +4163,11 @@ function startPrepCountdown(createdAtMs){
 
   box.style.display = "block";
   if(label) label.innerText = "🍔 Restoran sifarişi hazırlayır";
-  if(subEl) subEl.innerText = "Təxmini hazırlıq vaxtı: 3 dəq 30 san";
+  if(subEl) subEl.innerText = "Təxmini hazırlıq vaxtı: " + Math.round(totalSec / 60) + " dəq";
 
   function tick(){
     const elapsedSec = (Date.now() - createdAtMs) / 1000;
-    const remaining = PREP_TIME_SECONDS - elapsedSec;
+    const remaining = totalSec - elapsedSec;
     if(remaining > 0){
       valueEl.innerText = formatCountdown(remaining);
       if(topEtaEl) topEtaEl.textContent = "🍔 " + formatCountdown(remaining);
@@ -4677,7 +4682,7 @@ function listenToActiveOrder(orderId) {
             }
 
             /* ===== Sayğac məntiqi (tam real, demo yoxdur) =====
-               - "preparing" / "searching_courier": restoranın sabit 3.5 dəq hazırlıq sayğacı (sifarişin
+               - "preparing" / "searching_courier": restoranın verdiyi hazırlıq vaxtının sayğacı (sifarişin
                  yaradıldığı andan hesablanır - bu, restoranın hazırlaşma vaxtı üçün sabit müddətdir).
                - "courier_accepted": kuryer sifarişi qəbul edib, hələ restorandan GÖTÜRMƏYİB. Bu mərhələdə
                  sayğac kuryerin RESTORANA olan real yol məsafəsini göstərir (OSRM marşrutu ilə).
@@ -4686,11 +4691,13 @@ function listenToActiveOrder(orderId) {
                  qarışdırılırdı və müştəriyə hələ yolda olmayan kuryerin "sizə çatma vaxtı" göstərilirdi -
                  indi hər mərhələ öz hədəfinə görə ayrıca hesablanır. */
             if(data.status === "preparing" || data.status === "searching_courier" || data.status === "courier_not_found"){
-                if(!prepCountdownInterval){
-                    const createdMs = (data.createdAt && data.createdAt.seconds)
-                        ? data.createdAt.seconds * 1000
-                        : Date.now();
-                    startPrepCountdown(createdMs);
+                // Restoran qəbul edəndə onun verdiyi hazırlıq vaxtı işləyir
+                const createdMs = (data.createdAt && data.createdAt.seconds) ? data.createdAt.seconds * 1000 : Date.now();
+                const prepStart = Number(data.restaurantAcceptedAt) || createdMs;
+                const prepKey = prepStart + ":" + (data.prepMinutes || 0);
+                if(!prepCountdownInterval || __prepKey !== prepKey){
+                    __prepKey = prepKey;
+                    startPrepCountdown(prepStart, (Number(data.prepMinutes) || 0) * 60);
                 }
             } else if(data.status === "courier_accepted" || data.status === "collected"){
                 let courierLat = liveCourierLat;
@@ -5011,6 +5018,60 @@ function ensureSameRestaurantCart(food){
   return true;
 }
 
+/* ===== Admin paneldəki mağaza və qiymət ayarları ===== */
+const __restOps = new Map();          // restoranId -> restoran sənədi
+let __admPricing = null, __admZones = null;
+
+function __inRange(t, from, to){
+  const m = v => { const [h, mi] = String(v).split(":").map(Number); return (h || 0) * 60 + (mi || 0); };
+  const x = m(t), a = m(from), b = m(to);
+  if(a === b) return true;
+  return a < b ? (x >= a && x < b) : (x >= a || x < b);
+}
+function __hhmm(){ const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+
+/* Zona/yağış/pik qiymətləri yalnız admin «Qiymət» səhifəsində yadda saxlanılıbsa tətbiq olunur */
+function groupDeliveryFee(g){
+  if(!(g.discounted > 0)) return 0;
+  const r = __restOps.get(g.restaurantId) || {};
+  if(r.freeDelivery === true) return 0;
+  if(r.deliveryFeeOverride != null && r.deliveryFeeOverride !== "") return Number(r.deliveryFeeOverride) || 0;
+  const p = __admPricing;
+  const lat = parseFloat(localStorage.getItem("userLat")), lng = parseFloat(localStorage.getItem("userLng"));
+  if(!p || !__admZones || !__admZones.length || !r.restaurantLat || isNaN(lat) || isNaN(lng)) return computeDeliveryFee(g.discounted);
+  const km = haversineDistanceKm(Number(r.restaurantLat), Number(r.restaurantLng), lat, lng);
+  const zones = __admZones.slice().sort((a, b) => a.maxDistanceKm - b.maxDistanceKm);
+  let fee = Number((zones.find(z => km <= z.maxDistanceKm) || zones[zones.length - 1]).fee) || 0;
+  if(p.rainEnabled) fee += Number(p.rainFee) || 0;
+  (p.rules || []).forEach(x => { if(x.active !== false && __inRange(__hhmm(), x.from, x.to)) fee += Number(x.fee) || 0; });
+  if(p.surgeMultiplier > 1) fee *= Number(p.surgeMultiplier);
+  if(p.freeThreshold > 0 && g.discounted >= p.freeThreshold) return 0;
+  return Math.round(fee * 100) / 100;
+}
+
+async function refreshStoreOps(){
+  const F = window.firebaseFirestore, dbx = window.db;
+  if(!F || !dbx) return;
+  const ids = [...new Set(cartArr.map(i => i.restaurantId).filter(x => x && x !== "unknown"))];
+  await Promise.all(ids.map(async id => {
+    try { const s = await F.getDoc(F.doc(dbx, "restaurants", id)); if(s.exists()) __restOps.set(id, s.data()); } catch(e){ console.warn(e); }
+  }));
+  try {
+    const [pr, main] = await Promise.all([F.getDoc(F.doc(dbx, "settings", "pricing")), F.getDoc(F.doc(dbx, "settings", "main"))]);
+    __admPricing = pr.exists() ? pr.data() : null;
+    __admZones = main.exists() ? main.data().deliveryZones || null : null;
+  } catch(e){ console.warn("Qiymət ayarları oxunmadı:", e && e.message); }
+}
+
+/* Restoran indi sifariş qəbul edirmi? Problem varsa mətnini qaytarır */
+function storeOpsProblem(r, subtotal){
+  if(r.paused === true && (!r.pausedUntil || r.pausedUntil > Date.now())) return "hazırda fasilədədir.";
+  const wh = r.weeklyHours && r.weeklyHours[new Date().getDay()];
+  if(wh && (wh.closed || !__inRange(__hhmm(), wh.open || "00:00", wh.close || "00:00"))) return "hazırda bağlıdır.";
+  if(Number(r.minOrder) > 0 && subtotal < Number(r.minOrder)) return "üçün minimum sifariş " + Number(r.minOrder) + " AZN-dir.";
+  return "";
+}
+
 // Səbəti restoranlara görə qruplayır, endirimi və çatdırılma haqqını hər restoran üçün hesablayır
 function cartRestaurantGroups(){
   const map = new Map();
@@ -5027,7 +5088,7 @@ function cartRestaurantGroups(){
   const ratio = subtotal > 0 ? discountedTotal / subtotal : 1;
   groups.forEach(g => {
     g.discounted = g.subtotal * ratio;
-    g.deliveryFee = computeDeliveryFee(g.discounted);
+    g.deliveryFee = groupDeliveryFee(g);
     g.total = g.discounted + g.deliveryFee;
   });
   return groups;
@@ -5543,10 +5604,10 @@ function sendMessage(){
     let reply = "Bağışlayın, tam başa düşmədim. Ətraflı məlumat üçün 📚 Məlumat Mərkəzinə baxa bilərsiniz və ya bizimlə +994702484852 nömrəsi ilə əlaqə saxlaya bilərsiniz.";
     const msg = text.toLowerCase();
     if(msg.includes("ləğv")) reply = "❌ Sifarişi ləğv etmək üçün 'Sifarişlər (İzləmə)' bölməsinə keçin — sifariş hələ hazırlanma mərhələsindədirsə ləğv edə bilərsiniz.";
-    else if(msg.includes("sifariş")) reply = "📦 Sifarişiniz hazırlanır və tezliklə kuryerə təqdim olunacaq. Statusu 'Sifarişlər (İzləmə)' bölməsindən izləyə bilərsiniz.";
+    else if(msg.includes("sifariş")) reply = "📦 Sifarişinizin statusunu 'Sifarişlər (İzləmə)' bölməsindən izləyə bilərsiniz.";
     else if(msg.includes("çatdırılma")) reply = "🚚 Çatdırılma müddəti orta hesabla 15-35 dəqiqədir. Sifariş 12 AZN-dən aşağı olduqda çatdırılma haqqı 4 AZN, 12 AZN və yuxarı olduqda isə 2.5 AZN-dir." + (FREE_DELIVERY_THRESHOLD > 0 ? " " + FREE_DELIVERY_THRESHOLD + " AZN və yuxarı sifarişlərdə çatdırılma pulsuzdur." : "");
     else if(msg.includes("ödəmə") || msg.includes("kart")) reply = "💳 Visa, MasterCard və nağd ödəniş qəbul edilir.";
-    else if(msg.includes("kupon")) reply = "🎁 Aktiv kupon: BAKUGO20 (20% endirim). Kampaniyalar bölməsindən aktiv edə bilərsiniz.";
+    else if(msg.includes("kupon")) reply = "🎁 Aktiv kuponları Kampaniyalar bölməsində görə bilərsiniz.";
     else if(msg.includes("kuryer")) reply = "🛵 Kuryerlə əlaqə sifariş izləmə panelindəki 'Zəng et' düyməsindən mümkündür.";
     else if(msg.includes("salam")) reply = "👋 Salam, sizə necə kömək edə bilərəm?";
     
@@ -6530,7 +6591,9 @@ function updatePromoBadges(){
     const box = $("giftClaimBox");
     if(!box) return;
     if(points >= GIFT_GOAL){
-      box.innerHTML = claimed
+      box.innerHTML = claimed === "delivered"
+        ? '<div class="gift-ready">🎁 Hədiyyəniz təqdim edilib.</div>'
+        : claimed
         ? '<div class="gift-ready">🎁 Hədiyyə sorğunuz göndərildi. Tezliklə əlaqə saxlanılacaq.</div>'
         : '<div class="gift-ready">🎁 Hədiyyəniz hazırdır!</div><div class="btn primary" onclick="claimGift()">🎁 Hədiyyəni tələb et</div>';
     } else {
@@ -6554,6 +6617,7 @@ function updatePromoBadges(){
       if(points >= GIFT_GOAL){
         const u = await getDoc(doc(db, "users", user.uid));
         claimed = !!(u.exists() && u.data().giftClaimRequestedAt);
+        if(u.exists() && u.data().giftDeliveredAt) claimed = "delivered";
       }
       renderGift(points, claimed);
     } catch(e) { console.warn("Hədiyyə sayı yenilənmədi:", e && e.message); }
@@ -6631,7 +6695,8 @@ function updatePromoBadges(){
         const cred = EmailAuthProvider.credential(user.email, pw);
         await reauthenticateWithCredential(user, cred);
       } else if(providerId === "google.com"){
-        await reauthenticateWithPopup(user, new GoogleAuthProvider());
+        if (window.__nativeAndroid) await reauthenticateWithCredential(user, GoogleAuthProvider.credential(await window.__nativeGoogleIdToken()));
+        else await reauthenticateWithPopup(user, new GoogleAuthProvider());
       } else if(providerId === "apple.com"){
         await reauthenticateWithPopup(user, new OAuthProvider("apple.com"));
       }
@@ -6967,7 +7032,15 @@ function updatePromoBadges(){
     }
     document.getElementById("loader").style.display = "flex";
     
+    const shownFee = cartRestaurantGroups().reduce((t, g) => t + g.deliveryFee, 0);
+    await refreshStoreOps();
     const groups = cartRestaurantGroups();
+    if (Math.abs(groups.reduce((t, g) => t + g.deliveryFee, 0) - shownFee) > 0.001) {
+      renderCartItems();
+      document.getElementById("loader").style.display = "none";
+      alert("Çatdırılma haqqı yeniləndi. Yeni məbləği yoxlayıb yenidən sifariş verin.");
+      return;
+    }
     const couponLabel = activeCoupon ? (activeCoupon.discountType === "fixed" ? (activeCoupon.discountValue + " AZN") : (activeCoupon.discountValue + "%")) : null;
 
     try {
@@ -6992,7 +7065,12 @@ function updatePromoBadges(){
         if (resData.active === false || resData.isVerified === false) {
           throw new Error((g.restaurantName || "Restoran") + " hazırda sifariş qəbul etmir.");
         }
-        if (resData.autoHours && resData.openTime && resData.closeTime) {
+        const problem = storeOpsProblem(resData, g.subtotal);
+        if (problem) {
+          throw new Error((g.restaurantName || "Restoran") + " " + problem);
+        }
+        const weekly = resData.weeklyHours && resData.weeklyHours[new Date().getDay()];
+        if (!weekly && resData.autoHours && resData.openTime && resData.closeTime) {
           const now = new Date();
           const nowMin = now.getHours() * 60 + now.getMinutes();
           const [oh, om] = resData.openTime.split(":").map(Number);
