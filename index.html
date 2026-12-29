@@ -2815,6 +2815,12 @@ window.__pushGate = function (enable) {
 </div>
 
 <div id="cart" class="panel right">
+  <div style="margin:10px 0;font-size:13px;">⏰ Çatdırılma vaxtı (boş = indi): <input type="time" id="scheduleTime" style="padding:6px;border-radius:8px;"></div>
+  <div style="display:flex;gap:8px;margin-bottom:8px;">
+    <div class="btn primary" onclick="groupCreate()">👥 Qrup yarat</div>
+    <div class="btn primary" onclick="groupJoin()">➕ Qrupa göndər</div>
+    <div class="btn primary" onclick="groupCollect()">📥 Qrupu topla</div>
+  </div>
   <div class="btn primary" id="orderBtn" onclick="orderNow()">🚀 Sifariş et</div>
   <div id="addressNoteSection" style="margin:10px 0 6px;">
     <div id="addressNoteEdit">
@@ -2881,6 +2887,13 @@ window.__pushGate = function (enable) {
   <h3>💳 Ödəmə üsulu</h3>
   <div class="btn primary" id="payOptCash" onclick="selectPayment('cash')">💵 Nağd</div>
   <div class="btn primary" id="payOptCard" onclick="selectPayment('card')">💳 Kart (çatdırılmada)</div>
+  <div class="btn primary" id="payOptOnline" style="display:none;" onclick="selectPayment('online')">🌐 Kart (onlayn)</div>
+  <div id="walletBox" style="display:none;">
+    <div id="walletInfo" style="margin:10px 0;font-weight:700;"></div>
+    <div class="btn primary" id="payOptWallet" onclick="selectPayment('wallet')">👛 Pul kisəsindən ödə</div>
+    <div class="btn primary" onclick="redeemGift()">🎟️ Hədiyyə kartı aktiv et</div>
+    <div class="btn primary" onclick="buyPlus()">⭐ Go Route Plus al</div>
+  </div>
 
   <div id="cardForm" class="premium-card-form" style="display:none;">
     <div style="padding:16px;border-radius:16px;border:1px solid rgba(255,122,0,0.35);background:rgba(255,122,0,0.07);line-height:1.6;font-size:14px;">
@@ -5019,6 +5032,9 @@ function ensureSameRestaurantCart(food){
 }
 
 /* ===== Admin paneldəki mağaza və qiymət ayarları ===== */
+const ONLINE_CARD_ENABLED = false;   // Epoint açıq açarı Firebase-ə əlavə olunub funksiya yerləşdiriləndən sonra true
+const WALLET_ENABLED = false;        // Firestore qaydalarından sonra true (serverdə WALLET_FEATURES ilə birlikdə)
+let __plusUntil = 0;
 const __restOps = new Map();          // restoranId -> restoran sənədi
 let __admPricing = null, __admZones = null;
 
@@ -5046,6 +5062,7 @@ function groupDeliveryFee(g){
   (p.rules || []).forEach(x => { if(x.active !== false && __inRange(__hhmm(), x.from, x.to)) fee += Number(x.fee) || 0; });
   if(p.surgeMultiplier > 1) fee *= Number(p.surgeMultiplier);
   if(p.freeThreshold > 0 && g.discounted >= p.freeThreshold) return 0;
+  if(WALLET_ENABLED && __plusUntil > Date.now() && p.plusEnabled && g.discounted >= (Number(p.plusMinOrder) || 0)) fee *= 1 - Math.min(100, Number(p.plusDiscountPct) || 0) / 100;
   return Math.round(fee * 100) / 100;
 }
 
@@ -5444,10 +5461,12 @@ document.addEventListener("DOMContentLoaded", renderAddressNoteBox);
 function paymentMethodLabel(type){
   if(type === "cash") return "Nağd";
   if(type === "card") return "Kart (çatdırılmada, POS)";
+  if(type === "online") return "Kart (onlayn) — ödəniş gözlənilir";
+  if(type === "wallet") return "Pul kisəsi — ödəniş gözlənilir";
   return "Nağd";
 }
 function refreshPaymentUI(){
-  const map = { cash:"payOptCash", card:"payOptCard" };
+  const map = { cash:"payOptCash", card:"payOptCard", online:"payOptOnline", wallet:"payOptWallet" };
   Object.keys(map).forEach(key => {
     const el = document.getElementById(map[key]);
     if(el) el.classList.toggle("pay-selected", key === window.selectedPaymentMethod);
@@ -6629,6 +6648,74 @@ function updatePromoBadges(){
     if(now) __refreshGiftNow(); else __giftTimer = setTimeout(__refreshGiftNow, 700);
   };
 
+  /* ===== Server funksiyaları, pul kisəsi, Plus ===== */
+  async function __call(name, data){
+    const fn = await import("https://www.gstatic.com/firebasejs/12.15.0/firebase-functions.js");
+    return (await fn.httpsCallable(fn.getFunctions(app, "europe-west1"), name)(data)).data;
+  }
+  if(ONLINE_CARD_ENABLED) document.getElementById("payOptOnline").style.display = "";
+  if(WALLET_ENABLED){
+    document.getElementById("walletBox").style.display = "";
+    auth.onAuthStateChanged(u => {
+      if(!u) return;
+      onSnapshot(doc(db, "users", u.uid), s => {
+        const d = s.data() || {}; __plusUntil = Number(d.plusUntil) || 0;
+        document.getElementById("walletInfo").textContent = "👛 Balans: " + (Number(d.walletBalance) || 0).toFixed(2) + " AZN" + (__plusUntil > Date.now() ? " · ⭐ Plus aktivdir" : "");
+      });
+    });
+  }
+  window.redeemGift = async function(){
+    const code = prompt("Hədiyyə kartının kodu:"); if(!code) return;
+    try { const r = await __call("redeemGiftCard", { code }); window.showToast("✅ Balansa " + r.amount + " AZN əlavə olundu"); } catch(e){ alert(e.message); }
+  };
+  window.buyPlus = async function(){
+    if(!confirm("Go Route Plus 30 günlük abunə pul kisəsindən ödənilsin?")) return;
+    try { await __call("subscribePlus", {}); window.showToast("⭐ Plus aktiv edildi"); } catch(e){ alert(e.message); }
+  };
+
+  /* ===== Qrup sifarişi: yalnız məhsul adları paylaşılır, qiymət hər zaman öz kataloqumuzdan götürülür ===== */
+  window.groupCreate = async function(){
+    if(!window.currentUser) return window.showToast("Əvvəlcə daxil olun");
+    const rid = cartArr[0] && cartArr[0].restaurantId;
+    if(!rid) return window.showToast("Əvvəlcə səbətə bir məhsul əlavə edin");
+    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    try {
+      await setDoc(doc(db, "groupCarts", code), { hostId: window.currentUser.uid, restaurantId: rid, members: {}, createdAt: Date.now() });
+      localStorage.setItem("grGroupCode", code);
+      prompt("Bu kodu dostlarınıza göndərin:", code);
+    } catch(e){ alert("Xəta: " + e.message); }
+  };
+  window.groupJoin = async function(){
+    if(!window.currentUser) return window.showToast("Əvvəlcə daxil olun");
+    const code = (prompt("Qrup kodu:") || "").trim().toUpperCase(); if(!code) return;
+    try {
+      const ref = doc(db, "groupCarts", code), g = await getDoc(ref);
+      if(!g.exists() || Date.now() - g.data().createdAt > 3 * 3600000) return window.showToast("Qrup tapılmadı və ya müddəti bitib");
+      const mine = cartArr.filter(i => i.restaurantId === g.data().restaurantId).map(i => i.name);
+      if(!mine.length) return window.showToast("Səbətinizdə bu restoranın məhsulu yoxdur");
+      await updateDoc(ref, { ["members." + window.currentUser.uid]: mine.slice(0, 30) });
+      window.showToast("✅ Seçiminiz qrupa göndərildi");
+    } catch(e){ alert("Xəta: " + e.message); }
+  };
+  window.groupCollect = async function(){
+    const code = localStorage.getItem("grGroupCode");
+    if(!code) return window.showToast("Əvvəlcə qrup yaradın");
+    try {
+      const ref = doc(db, "groupCarts", code), g = await getDoc(ref);
+      if(!g.exists() || g.data().hostId !== window.currentUser.uid) return window.showToast("Qrup tapılmadı");
+      let added = 0;
+      for(const names of Object.values(g.data().members || {})){
+        for(const name of names){
+          const p = [...__productsById.values()].find(x => x.restaurantId === g.data().restaurantId && x.name === name);
+          if(p){ cartArr.push({ ...p, price: getEffectivePrice(p), originalPrice: p.price }); added++; }
+        }
+      }
+      await deleteDoc(ref); localStorage.removeItem("grGroupCode");
+      window.syncCartToFirebase(); renderCartItems();
+      window.showToast("✅ " + added + " məhsul səbətə əlavə olundu");
+    } catch(e){ alert("Xəta: " + e.message); }
+  };
+
   window.claimGift = async function(){
     const user = window.currentUser;
     if(!user) return;
@@ -7052,6 +7139,17 @@ function updatePromoBadges(){
       }
 
       // 1) Əvvəl BÜTÜN restoranları yoxlayırıq - biri uyğun deyilsə heç bir sifariş yaradılmır
+      // Vaxtlı sifariş
+      let scheduledFor = 0;
+      const st = (document.getElementById("scheduleTime") || {}).value;
+      if (st) {
+        const d = new Date(); const [h, m] = st.split(":").map(Number); d.setHours(h, m, 0, 0);
+        scheduledFor = d.getTime();
+        if (scheduledFor < Date.now() + 30 * 60000) throw new Error("Vaxtlı sifariş üçün ən azı 30 dəqiqə sonrakı vaxt seçin.");
+      }
+      const payType = window.selectedPaymentMethod || "cash";
+      if (payType === "online" && groups.length > 1) throw new Error("Onlayn ödəniş bir sifarişdə yalnız bir restoran üçün mümkündür.");
+
       const prepared = [];
       for (const g of groups) {
         const restaurantId = g.restaurantId;
@@ -7066,6 +7164,7 @@ function updatePromoBadges(){
         if (resData.active === false || resData.isVerified === false) {
           throw new Error((g.restaurantName || "Restoran") + " hazırda sifariş qəbul etmir.");
         }
+        if (scheduledFor && resData.allowScheduled === false) throw new Error((g.restaurantName || "Restoran") + " vaxtlı sifariş qəbul etmir.");
         const problem = storeOpsProblem(resData, g.subtotal);
         if (problem) {
           throw new Error((g.restaurantName || "Restoran") + " " + problem);
@@ -7174,6 +7273,7 @@ function updatePromoBadges(){
           paymentMethodLabel: paymentMethodLabel(window.selectedPaymentMethod || "cash"),
           couponCode: activeCoupon ? activeCoupon.code : null,
           multiRestaurantGroup: groups.length > 1,
+        ...(scheduledFor ? { scheduledFor } : {}),
         ...(resData.commission != null ? { commissionRate: Number(resData.commission) || 0 } : {}),
           status: "preparing",
           restaurantAccepted: false,
@@ -7209,6 +7309,15 @@ function updatePromoBadges(){
 
       if(window.refreshGiftCounter) window.refreshGiftCounter();
       listenToActiveOrder(createdIds[0]);
+      document.getElementById("scheduleTime").value = "";
+      const paidIds = [];
+      try {
+        if (payType === "wallet") for (const id of createdIds) { await __call("payOrderWithWallet", { orderId: id }); paidIds.push(id); }
+        if (payType === "online") location.href = (await __call("createCardPayment", { orderId: createdIds[0] })).url;
+      } catch (e) {
+        alert("Sifariş yaradıldı, amma ödəniş alınmadı: " + e.message + ". Kuryerə nağd və ya POS ilə ödəyin.");
+        for (const id of createdIds.filter(x => !paidIds.includes(x))) await updateDoc(doc(db, "orders", id), { paymentMethod: "cash", paymentMethodLabel: "Nağd" });
+      }
 
     } catch(e) {
       document.getElementById("loader").style.display = "none";
