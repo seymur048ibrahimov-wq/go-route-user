@@ -2992,7 +2992,7 @@ window.__pushGate = function (enable) {
 <div id="invitePanel" class="panel left">
   <div class="close" onclick="toggleInvite()">⬅ Geri</div>
   <h3>👥 Dostunu dəvət et</h3>
-  <p style="opacity:.8;font-size:14px;margin:10px 0 16px;line-height:1.5;">Dostlarına Go Route-u göndər. Onlar qeydiyyat zamanı sənin dəvət kodunu yazsın.</p>
+  <p style="opacity:.8;font-size:14px;margin:10px 0 16px;line-height:1.5;">Dostlarına Go Route-u göndər. Onlar qeydiyyat zamanı sənin dəvət kodunu yazsın. Dostunun ilk sifarişi çatdırılanda sənə 3 AZN kupon verilir (Kampaniyalar bölməsində görünəcək).</p>
   <div style="text-align:center;padding:18px;border:1px dashed var(--orange);border-radius:14px;margin-bottom:12px;">
     <div style="font-size:12px;opacity:.7;">Sənin dəvət kodun</div>
     <div id="inviteCode" style="font-size:28px;font-weight:800;letter-spacing:3px;color:var(--orange);margin-top:6px;">—</div>
@@ -6174,6 +6174,7 @@ function updatePromoBadges(){
           window.promoCodesCache = snapshot.docs
             .map(d => ({ id: d.id, ...d.data() }))
             .filter(p => !p.expiryDate || p.expiryDate >= today)
+            .filter(p => !p.ownerId || (window.currentUser && p.ownerId === window.currentUser.uid)) // şəxsi bonus kuponları
             .filter(p => p.maxUses == null || (p.usedCount || 0) < p.maxUses)
             .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
@@ -7110,7 +7111,7 @@ function updatePromoBadges(){
     }
     if (activeCoupon) {
       const cs = await firestoreModule.getDocs(query(collection(db, "promoCodes"), where("active", "==", true)));
-      const found = cs.docs.map(d => Object.assign({ id: d.id }, d.data())).find(p => (p.code || "").toUpperCase() === String(activeCoupon.code).toUpperCase());
+      const found = cs.docs.map(d => Object.assign({ id: d.id }, d.data())).find(p => (p.code || "").toUpperCase() === String(activeCoupon.code).toUpperCase() && (!p.ownerId || p.ownerId === user.uid));
       const sub = cartArr.reduce((t, i) => t + i.price, 0);
       const today = new Date().toISOString().slice(0, 10);
       if (!found || (found.expiryDate && found.expiryDate < today) || (found.maxUses != null && (found.usedCount || 0) >= found.maxUses)
