@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Go Route — Çatdırılma",
   "short_name": "Go Route",
-  "description": "Go Route — Bakıda sürətli çatdırılma: restoran, market, içki, gül, aptek və daha çoxu. Sifariş ver, kuryeri xəritədə canlı izlə.",
+  "description": "Go Route — Bakıda sürətli çatdırılma: restoran, market, içki, gül və daha çoxu. Sifariş ver, kuryeri xəritədə canlı izlə.",
   "lang": "az",
   "dir": "ltr",
   "start_url": "./?source=pwa",

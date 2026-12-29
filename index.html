@@ -789,9 +789,9 @@
 })();
 
 </script>
-<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
 <title>Go Route</title>
-<meta name="description" content="Go Route — Bakıda sürətli çatdırılma: restoran, market, içki, gül, aptek və daha çoxu.">
+<meta name="description" content="Go Route — Bakıda sürətli çatdırılma: restoran, market, içki, gül və daha çoxu.">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2403,8 +2403,8 @@ font-size:11px;font-weight:700;
 /* ===== SABİT EKRAN + PERFORMANS (donma, get-gəl, zoom düzəlişi) ===== */
 /* Giriş: məzmun #appScroll-a köçürülənə qədər gizli — ekran "atılmır" */
 html:not(.app-ready) body > *:not(script):not(style){ visibility:hidden; }
-html, body{ touch-action:pan-x pan-y; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
-#appScroll{ touch-action:pan-x pan-y; }
+html, body{ touch-action:manipulation; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+#appScroll{ touch-action:manipulation; }
 .gm-style, .gm-style *, [id*="map" i], [id*="map" i] *{ touch-action:auto; }  /* xəritədə zoom qalır */
 input, textarea, select{ font-size:16px !important; }   /* iOS fokusda avtomatik zoom etməsin */
 *{ -webkit-touch-callout:none; }
@@ -2479,13 +2479,6 @@ html[data-theme="dark"] .icon.hi .badge{ border-color:#0b101b; }
 /* Kənardan sıxıb böyütmə / iki dəfə toxunub böyütmə — tam bağlı (xəritə istisna) */
 (function(){
   function onMap(t){ return t && t.closest && t.closest('.gm-style,[id*="map" i]'); }
-  ['gesturestart','gesturechange','gestureend'].forEach(function(ev){
-    document.addEventListener(ev, function(e){ if(!onMap(e.target)) e.preventDefault(); }, {passive:false});
-  });
-  document.addEventListener('touchmove', function(e){
-    if (e.touches && e.touches.length > 1 && !onMap(e.target)) e.preventDefault();
-  }, {passive:false});
-  /* iki dəfə toxunub böyütmə CSS touch-action ilə bağlanıb */
   /* Klaviatura bağlananda ekran yerindən qaçmasın */
   function pin(){ if (window.scrollX || window.scrollY) window.scrollTo(0,0); }
   window.addEventListener('scroll', pin, {passive:true});
@@ -2771,13 +2764,11 @@ window.__pushGate = function (enable) {
   <div class="cat active" data-cat="Restoranlar" onclick="selectCategory('Restoranlar')"><div class="cat-icon">🍔</div><span>Restoranlar</span></div>
   <div class="cat" data-cat="Market" onclick="selectCategory('Market')"><div class="cat-icon">🛒</div><span>Market</span></div>
   <div class="cat" data-cat="İçkilər" onclick="selectCategory('İçkilər')"><div class="cat-icon">🥤</div><span>İçkilər</span></div>
-  <div class="cat" data-cat="Alkoqol" onclick="selectCategory('Alkoqol')"><div class="cat-icon">🍷</div><span>Alkoqol 🔞</span></div>
   <div class="cat" data-cat="Şirniyyat" onclick="selectCategory('Şirniyyat')"><div class="cat-icon">🍰</div><span>Şirniyyat</span></div>
   <div class="cat" data-cat="Maşın hissələri" onclick="selectCategory('Maşın hissələri')"><div class="cat-icon">🔧</div><span>Maşın hissələri</span></div>
   <div class="cat" data-cat="Balıq aləmi" onclick="selectCategory('Balıq aləmi')"><div class="cat-icon">🐟</div><span>Balıq aləmi</span></div>
   <div class="cat" data-cat="Dekor" onclick="selectCategory('Dekor')"><div class="cat-icon">🛋️</div><span>Dekor</span></div>
   <div class="cat" data-cat="Ev yeməkləri" onclick="selectCategory('Ev yeməkləri')"><div class="cat-icon">🍲</div><span>Ev yeməkləri</span></div>
-  <div class="cat" data-cat="Aptek" onclick="selectCategory('Aptek')"><div class="cat-icon">💊</div><span>Aptek</span></div>
   <div class="cat" data-cat="Gül" onclick="selectCategory('Gül')"><div class="cat-icon">💐</div><span>Gül</span></div>
   <div class="cat" data-cat="Hədiyyə" onclick="selectCategory('Hədiyyə')"><div class="cat-icon">🎁</div><span>Hədiyyə</span></div>
   <div class="cat" data-cat="Zoo" onclick="selectCategory('Zoo')"><div class="cat-icon">🐶</div><span>Zoo</span></div>
@@ -4358,7 +4349,7 @@ function deleteLocation(){
 // Demo məhsullar silindi: onların restoranı yox idi (restaurantId "unknown"), ona görə sifariş heç bir restorana çatmırdı.
 const staticFoods = [];
 
-let foods = [...staticFoods].filter(f => !(window.__isBlockedCat && window.__isBlockedCat(f && f.category)));
+let foods = [...staticFoods].filter(f => !(window.__isBlockedCat && (window.__isBlockedCat(f && f.category) || (f && f.alcohol === true))));
 // Firestore-dan gələn məhsulları id üzrə saxlayan Map - docChanges() ilə tək-tək
 // yenilənir (əlavə/dəyişiklik/silinmə), 500 restoran × 50+ məhsulda hər dəyişiklikdə
 // bütün siyahının yenidən qurulub müqayisə edilməsinin qarşısını alır.
@@ -4414,7 +4405,7 @@ let notificationsCache = [];
 window.__adultCats = new Set(["Alkoqol"]);
 /* Google Play qaydası: tütün/nikotin məhsullarının satışı və kateqoriya kimi göstərilməsi qadağandır.
    Bu kateqoriyalar və onların məhsulları tətbiqdə göstərilmir (admin paneldə qalır, sadəcə müştəriyə çıxmır). */
-window.__isBlockedCat = function(name){ return /t[üu]t[üu]n|siqaret|sigaret|q[əe]lyan|hookah|vape|elektron siq|nikotin|tobacco|cigar/i.test(String(name || "")); };
+window.__isBlockedCat = function(name){ return /alkoqol|alcohol|aptek|pharmacy|t[üu]t[üu]n|siqaret|sigaret|q[əe]lyan|hookah|vape|elektron siq|nikotin|tobacco|cigar/i.test(String(name || "")); };
 window.__DEFAULT_CATS = [["Restoranlar","🍔",false],["Market","🛒",false],["İçkilər","🥤",false],["Alkoqol","🍷",true],["Şirniyyat","🍰",false],["Maşın hissələri","🔧",false],["Balıq aləmi","🐟",false],["Dekor","🛋️",false],["Ev yeməkləri","🍲",false],["Aptek","💊",false],["Gül","💐",false],["Hədiyyə","🎁",false],["Zoo","🐶",false],["Uşaq","👶",false],["Baxım","💄",false],["Geyim","👕",false],["Digər","✨",false]];
 /* Köhnə (standart) kateqoriyalar həmişə qalır; admin Kataloqda əlavə etdikləri onların yanına əlavə olunur */
 window.__setCategories = function(list){
@@ -4446,7 +4437,7 @@ function myInviteCode(){
 }
 function inviteMessage(){
   const link = /^https?:$/.test(location.protocol) ? (location.origin + location.pathname + "?ref=" + myInviteCode()) : "";
-  return "🔥 Go Route ilə yemək, market, aptek və daha çoxunu sürətlə çatdırılma ilə sifariş et! Qeydiyyatda mənim dəvət kodumu yaz: " + myInviteCode() + (link ? "\n" + link : "");
+  return "🔥 Go Route ilə yemək, market, gül və daha çoxunu sürətlə çatdırılma ilə sifariş et! Qeydiyyatda mənim dəvət kodumu yaz: " + myInviteCode() + (link ? "\n" + link : "");
 }
 async function refreshInvite(){
   const code = myInviteCode();
@@ -6906,6 +6897,7 @@ function updatePromoBadges(){
             unit: p.unit || "ədəd",
             rating: p.rating || 5.0,
             category: p.category || "Restoranlar",
+            alcohol: p.alcohol === true,
             chain: p.chain || "Go Route",
             chainLogo: p.chainLogo || "",
             restaurantName: p.restaurantName || p.chain || "Go Route",
@@ -6915,7 +6907,7 @@ function updatePromoBadges(){
             img: p.img || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600"
           });
         });
-        foods = [...staticFoods, ...Array.from(__productsById.values())].filter(f => !window.__isBlockedCat(f && f.category));
+        foods = [...staticFoods, ...Array.from(__productsById.values())].filter(f => !window.__isBlockedCat(f && f.category) && f.alcohol !== true);
         debouncedRender();
       }, (err) => {
       });
