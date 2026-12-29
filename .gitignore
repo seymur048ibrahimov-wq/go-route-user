@@ -2,3 +2,5 @@ node_modules/
 www/
 ios/
 .DS_Store
+
+functions/node_modules/
